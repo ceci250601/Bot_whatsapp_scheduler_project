@@ -1,0 +1,31 @@
+# Environment
+.env
+.env.local
+*.pyc
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Node
+node_modules/
+demo-web/dist/
+demo-web/.vite/
+
+# Database / local data
+*.db
+*.sqlite
+postgres-data/
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+*.log
+
+# Coverage
+.coverage
+htmlcov/

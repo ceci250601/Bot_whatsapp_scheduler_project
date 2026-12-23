@@ -1,0 +1,58 @@
+import logging
+import time
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import OperationalError
+
+from app.api.studio import router as studio_router
+from app.api.twilio import router as twilio_router
+from app.api.webhook import router as webhook_router
+from app.config import get_settings
+from app.database import Base, SessionLocal, engine
+from app.models import *  # noqa: F401,F403
+from app.seed import seed_if_empty
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+app = FastAPI(title="Bot WhatsApp Studio Riflessologia", version="1.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list or ["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(webhook_router)
+app.include_router(twilio_router)
+app.include_router(studio_router)
+
+
+def init_db(retries: int = 20) -> None:
+    last_error: Exception | None = None
+    for attempt in range(retries):
+        try:
+            Base.metadata.create_all(bind=engine)
+            db = SessionLocal()
+            try:
+                seed_if_empty(db)
+            finally:
+                db.close()
+            return
+        except OperationalError as exc:
+            last_error = exc
+            logger.warning("Database non pronto (tentativo %s/%s)", attempt + 1, retries)
+            time.sleep(1.5)
+    raise RuntimeError("Impossibile inizializzare il database") from last_error
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    init_db()
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok", "mode": get_settings().whatsapp_mode}
