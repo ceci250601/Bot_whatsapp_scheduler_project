@@ -50,7 +50,7 @@ services:
       BOOKING_HORIZON_DAYS: ${BOOKING_HORIZON_DAYS:-14}
       MIN_NOTICE_MINUTES: ${MIN_NOTICE_MINUTES:-60}
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "${BACKEND_PORT:-8001}:8000"
     volumes:
       - ./secrets:/run/secrets:ro
     depends_on:

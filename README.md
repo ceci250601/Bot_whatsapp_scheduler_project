@@ -44,7 +44,7 @@ Flusso:
 | Servizio | Ruolo | Porta predefinita |
 | --- | --- | --- |
 | `demo-web` | Interfaccia italiana per test e agenda | [http://localhost:8080](http://localhost:8080) |
-| `backend` | Webhook, API REST, logica bot | [http://localhost:8000](http://localhost:8000) |
+| `backend` | Webhook, API REST, logica bot | [http://localhost:8001](http://localhost:8001) |
 | `db` | PostgreSQL | `localhost:5432` |
 
 Il frontend Nginx inoltra `/api`, `/webhook`, `/webhook/twilio` e `/health` al backend.
@@ -113,13 +113,13 @@ Twilio deve raggiungere il PC in cui gira Docker. Con lo stack già avviato (`do
 **ngrok**
 
 ```bash
-ngrok http 8000
+ngrok http 8001
 ```
 
 **Cloudflare Tunnel**
 
 ```bash
-cloudflared tunnel --url http://localhost:8000
+cloudflared tunnel --url http://localhost:8001
 ```
 
 Copia l'URL HTTPS generato, ad esempio `https://abcd1234.ngrok-free.app`.
@@ -246,7 +246,7 @@ L'URL da registrare è:
 https://TUO-DOMINIO/webhook
 ```
 
-In locale, con lo stack Docker già avviato, un tunnel verso la porta `8000` (backend) o `8080` (demo-web, che inoltra `/webhook`) va bene.
+In locale, con lo stack Docker già avviato, un tunnel verso la porta `8001` (backend) o `8080` (demo-web, che inoltra `/webhook`) va bene.
 
 ### 3. Verifica il webhook
 
@@ -317,7 +317,7 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `SLOT_STEP_MINUTES` | `10` | Passo tra uno slot e il successivo |
 | `BOOKING_HORIZON_DAYS` | `14` | Giorni prenotabili in avanti |
 | `MIN_NOTICE_MINUTES` | `60` | Preavviso minimo |
-| `BACKEND_PORT` | `8000` | Porta host del backend |
+| `BACKEND_PORT` | `8001` | Porta host del backend |
 | `DEMO_WEB_PORT` | `8080` | Porta host della demo |
 | `POSTGRES_PORT` | `5432` | Porta host di Postgres |
 
@@ -354,13 +354,13 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 Esempio di verifica webhook:
 
 ```bash
-curl "http://localhost:8000/webhook?hub.mode=subscribe&hub.verify_token=riflessologia-verify-token&hub.challenge=12345"
+curl "http://localhost:8001/webhook?hub.mode=subscribe&hub.verify_token=riflessologia-verify-token&hub.challenge=12345"
 ```
 
 Esempio simulatore:
 
 ```bash
-curl -X POST http://localhost:8000/api/demo/inbound \
+curl -X POST http://localhost:8001/api/demo/inbound \
   -H "Content-Type: application/json" \
   -d '{"phone":"393331110001","text":"ciao","profile_name":"Maria Rossi"}'
 ```
