@@ -66,7 +66,7 @@ async def twilio_webhook(request: Request, db: Session = Depends(get_db)) -> Res
     try:
         phone = normalize_phone(sender)
     except ValueError:
-        logger.warning("Numero Twilio non valido: %s", sender)
+        logger.warning("Numero Twilio non valido")
         return twiml_response([])
 
     if body.lower().startswith("join "):

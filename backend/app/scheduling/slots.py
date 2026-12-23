@@ -2,8 +2,10 @@ from datetime import date, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.calendar import get_calendar_client
 from app.config import get_settings
 from app.models import Appointment, Service, WorkingHour
+from app.privacy import storage_key
 from app.timeutils import combine_local, ensure_aware, now_local
 
 
@@ -54,6 +56,15 @@ def available_slots(
         .all()
     )
     busy = confirmed_appointments_on_day(db, day, exclude_appointment_id=exclude_appointment_id)
+    calendar_busy = []
+    calendar = get_calendar_client()
+    if calendar is not None:
+        day_start = combine_local(day, datetime.min.time())
+        calendar_busy = calendar.busy_intervals(day_start, day_start + timedelta(days=1))
+        if exclude_appointment_id is not None:
+            excluded = db.get(Appointment, exclude_appointment_id)
+            if excluded and excluded.google_event_id:
+                calendar_busy = [item for item in calendar_busy if item.event_id != excluded.google_event_id]
     slots: list[datetime] = []
 
     for interval in hours:
@@ -64,6 +75,8 @@ def available_slots(
             if cursor >= min_start:
                 conflict = any(
                     _overlaps(cursor, slot_end, _aware(item.start_at), _aware(item.end_at)) for item in busy
+                ) or any(
+                    _overlaps(cursor, slot_end, _aware(item.start), _aware(item.end)) for item in calendar_busy
                 )
                 if not conflict:
                     slots.append(cursor)
@@ -94,10 +107,15 @@ def available_days(
 
 def list_upcoming_appointments(db: Session, phone: str, *, now: datetime | None = None) -> list[Appointment]:
     now = _aware(now or now_local())
+    key = phone
+    try:
+        key = storage_key(phone)
+    except Exception:  # noqa: BLE001
+        key = phone
     rows = (
         db.query(Appointment)
         .filter(
-            Appointment.phone == phone,
+            Appointment.phone == key,
             Appointment.status == "confirmed",
             Appointment.end_at >= now,
         )

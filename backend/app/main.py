@@ -11,6 +11,7 @@ from app.api.webhook import router as webhook_router
 from app.config import get_settings
 from app.database import Base, SessionLocal, engine
 from app.models import *  # noqa: F401,F403
+from app.schema_migrate import ensure_schema
 from app.seed import seed_if_empty
 
 logging.basicConfig(level=logging.INFO)
@@ -35,6 +36,7 @@ def init_db(retries: int = 20) -> None:
     for attempt in range(retries):
         try:
             Base.metadata.create_all(bind=engine)
+            ensure_schema(engine)
             db = SessionLocal()
             try:
                 seed_if_empty(db)

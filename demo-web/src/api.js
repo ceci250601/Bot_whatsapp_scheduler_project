@@ -36,6 +36,7 @@ export const api = {
   cancelAppointment: (id) => request(`/api/appointments/${id}/cancel`, { method: "POST" }),
   slots: (serviceId, day) => request(`/api/slots?service_id=${serviceId}&day=${day}`),
   conversations: () => request("/api/conversations"),
+  session: (phone) => request(`/api/demo/session/${phone}`),
   messages: (phone) => request(`/api/conversations/${phone}/messages`),
   inbound: (payload) => request("/api/demo/inbound", { method: "POST", body: JSON.stringify(payload) }),
   operator: (phone, text) =>

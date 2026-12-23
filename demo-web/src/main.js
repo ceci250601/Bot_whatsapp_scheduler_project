@@ -60,11 +60,13 @@ function formatTime(iso) {
 }
 
 async function refreshChat() {
+  const session = await api.session(state.phone);
+  state.lookupId = session.lookup_id;
+  state.displayCode = session.display_code;
   state.messages = await api.messages(state.phone);
   const conversations = await api.conversations();
   state.conversations = conversations;
-  const current = conversations.find((item) => item.phone === state.phone);
-  state.handover = Boolean(current?.handover_active);
+  state.handover = Boolean(session.handover_active);
 }
 
 async function refreshDashboard() {
@@ -161,8 +163,8 @@ function renderDashboard() {
       const card = el(`
         <article class="item">
           <div>
-            <h3>${escapeHtml(item.client_name)} · ${escapeHtml(item.service_name)}</h3>
-            <p>${formatWhen(item.start_at)} · ${escapeHtml(item.phone)}</p>
+            <h3>${escapeHtml(item.client_name || item.display_code)} · ${escapeHtml(item.service_name)}</h3>
+            <p>${formatWhen(item.start_at)} · ${escapeHtml(item.display_code || item.phone)}</p>
           </div>
           <button class="danger" type="button">Annulla</button>
         </article>
@@ -285,8 +287,8 @@ function renderDashboard() {
     const card = el(`
       <article class="item">
         <div>
-          <h3>${escapeHtml(item.client_name || item.profile_name || item.phone)}</h3>
-          <p>${escapeHtml(item.phone)} · ${escapeHtml(item.last_message || "Nessun messaggio")}</p>
+          <h3>${escapeHtml(item.client_name || item.display_code || item.phone)}</h3>
+          <p>${escapeHtml(item.display_code || item.phone)} · ${escapeHtml(item.last_message || "Nessun messaggio")}</p>
         </div>
         <div>
           <span class="badge ${item.handover_active ? "warn" : ""}">${item.handover_active ? "Operatrice" : "Bot attivo"}</span>
@@ -295,13 +297,14 @@ function renderDashboard() {
       </article>
     `);
     card.querySelector("button").addEventListener("click", async () => {
-      await api.handover(item.phone, !item.handover_active);
-      if (item.phone === state.phone) await refreshChat();
+      await api.handover(item.lookup_id || item.phone, !item.handover_active);
+      if ((item.lookup_id || item.phone) === state.lookupId) await refreshChat();
       await loadAll();
     });
     card.addEventListener("dblclick", async () => {
-      state.phone = item.phone;
-      document.querySelector("#phone-input").value = item.phone;
+      if (state.settings?.privacy_minimal_db) return;
+      state.phone = item.lookup_id || item.phone;
+      document.querySelector("#phone-input").value = state.phone;
       await refreshChat();
       renderChat();
       renderHandoverUi();

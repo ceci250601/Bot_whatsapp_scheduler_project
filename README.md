@@ -164,6 +164,62 @@ L'agenda su [http://localhost:8080](http://localhost:8080) mostra le stesse conv
 
 La Sandbox è solo per i test: per il numero definitivo dello studio usa `cloud_api`.
 
+## Modalità privacy-first
+
+`PRIVACY_MINIMAL_DB=true` è il default. In questa modalità il server **non** salva numeri di telefono né nomi in chiaro su PostgreSQL e non li scrive nei log.
+
+Cosa resta sul server:
+
+- `phone_hash`: HMAC-SHA256 del numero normalizzato, calcolato con `PRIVACY_HASH_PEPPER`
+- un codice breve per la dashboard, ad esempio `Cliente #A3F9`
+- data/ora, servizio, stato e `google_event_id` dell'appuntamento
+- stato minimo della conversazione (passo del flusso, scelte numerate, handover), senza testo libero con dati personali
+
+Cosa **non** resta sul server:
+
+- il numero WhatsApp in chiaro
+- il nome della cliente in chiaro
+- il testo dei messaggi che contiene nome o telefono
+
+Il bot risponde comunque su WhatsApp usando il numero presente nella richiesta webhook corrente. Quel numero vive solo in memoria per la durata della richiesta/sessione del processo.
+
+La demo web funziona sia con privacy attiva sia con `PRIVACY_MINIMAL_DB=false`. Con privacy attiva l'agenda e le conversazioni mostrano `Cliente #XXXX`. In produzione cambia `PRIVACY_HASH_PEPPER` con un valore lungo e casuale.
+
+## Google Calendar della riflessologa
+
+Di default `GOOGLE_CALENDAR_ENABLED=false`, così la demo parte senza credenziali Google. Quando è attivo:
+
+- il calcolo degli slot esclude anche gli impegni già presenti sul calendario, compresi quelli inseriti a mano;
+- alla conferma il bot crea l'evento sul calendario con nome, servizio e, se disponibile nella richiesta corrente, telefono;
+- in database resta solo `google_event_id`;
+- spostamento e annullamento da WhatsApp aggiornano o cancellano lo stesso evento.
+
+I dati identificativi reali possono quindi stare sul Google Calendar personale della riflessologa, non sul database del server.
+
+### Configurazione passo per passo
+
+1. Apri [Google Cloud Console](https://console.cloud.google.com/) e crea un progetto, oppure usane uno esistente.
+2. Abilita **Google Calendar API**.
+3. Crea un **Service Account** e genera una chiave JSON.
+4. Copia l'email del Service Account, del tipo `nome@progetto.iam.gserviceaccount.com`.
+5. Sul Google Calendar della riflessologa: Impostazioni → Condividi con determinate persone → aggiungi quell'email con permesso **Apportare modifiche agli eventi**.
+6. Copia l'**ID calendario** (di solito l'email del calendario, oppure l'ID nelle impostazioni).
+7. Salva il JSON in `secrets/google-service-account.json` (la cartella è ignorata da git).
+8. In `.env`:
+
+```bash
+GOOGLE_CALENDAR_ENABLED=true
+GOOGLE_CALENDAR_ID=email-o-id-del-calendario
+GOOGLE_SERVICE_ACCOUNT_FILE=/run/secrets/google-service-account.json
+GOOGLE_CALENDAR_ADAPTER=google
+```
+
+9. Riavvia con `docker compose up --build`.
+
+In alternativa al file puoi mettere il JSON in `GOOGLE_SERVICE_ACCOUNT_JSON`. Non committare mai il file delle credenziali né `.env`.
+
+Se Google Calendar non risponde, il bot non conferma la prenotazione e chiede di riprovare. I test automatici usano un adapter in memoria (`GOOGLE_CALENDAR_ADAPTER=memory`) e non chiamano Google.
+
 ## Passare dal numero di test Meta alla Cloud API
 
 La modalità predefinita è `WHATSAPP_MODE=demo`. Per il telefono personale senza account Meta usa la sezione Twilio Sandbox. Per collegare il numero dello studio serve un'app Meta e un URL HTTPS pubblico (Meta non accetta `localhost`).
@@ -251,6 +307,13 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `TWILIO_AUTH_TOKEN` | vuoto | Token Twilio; se presente verifica `X-Twilio-Signature` |
 | `TWILIO_WHATSAPP_FROM` | `whatsapp:+14155238886` | Mittente Sandbox |
 | `TWILIO_WEBHOOK_URL` | vuoto | URL pubblico esatto di `/webhook/twilio` |
+| `PRIVACY_MINIMAL_DB` | `true` | Se true, niente telefoni/nomi in chiaro sul DB |
+| `PRIVACY_HASH_PEPPER` | valore di sviluppo | Segreto HMAC per `phone_hash` |
+| `GOOGLE_CALENDAR_ENABLED` | `false` | Attiva sync e blocchi da Google Calendar |
+| `GOOGLE_CALENDAR_ID` | vuoto | ID del calendario condiviso |
+| `GOOGLE_SERVICE_ACCOUNT_FILE` | vuoto | Percorso del JSON del Service Account |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | vuoto | JSON del Service Account in variabile |
+| `GOOGLE_CALENDAR_ADAPTER` | `google` | `google` oppure `memory` per i test |
 | `SLOT_STEP_MINUTES` | `10` | Passo tra uno slot e il successivo |
 | `BOOKING_HORIZON_DAYS` | `14` | Giorni prenotabili in avanti |
 | `MIN_NOTICE_MINUTES` | `60` | Preavviso minimo |
@@ -312,7 +375,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta e webhook Twilio Sandbox.
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio Sandbox, privacy-first e Google Calendar.
 
 ## Sviluppo senza Docker
 

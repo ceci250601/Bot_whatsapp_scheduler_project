@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import Appointment, Conversation, Service
-from app.scheduling.booking import BookingError, cancel_appointment, create_appointment, reschedule_appointment
+from app.privacy import privacy_enabled, remember_session, session_for
+from app.scheduling.booking import BookingError, cancel_appointment, create_appointment, greeting_name, reschedule_appointment
 from app.scheduling.slots import available_days, available_slots, list_upcoming_appointments
 from app.timeutils import ensure_aware, format_datetime, format_day, format_day_short, format_time, now_local
 from app.whatsapp.types import OutgoingMessage, buttons_message, list_message, text_message
@@ -403,7 +404,10 @@ def _handle_booking_time(db, conversation, choice, text, interactive_id, now):
     payload["start_at"] = match.isoformat()
     _set_state(conversation, "booking_name", payload)
     db.commit()
-    suggested = conversation.client_name or conversation.profile_name
+    session = session_for(conversation.phone)
+    suggested = "" if privacy_enabled() else (conversation.client_name or conversation.profile_name)
+    if privacy_enabled():
+        suggested = session.profile_name
     hint = f" Puoi scrivere «{suggested}» oppure un altro nome." if suggested else ""
     return [text_message(f"Perfetto, {format_datetime(match)}.\nCome ti chiami?{hint}")]
 
@@ -414,13 +418,20 @@ def _handle_booking_name(db, conversation, choice, text, interactive_id, now):
     if interactive_id:
         name = ""
     if len(name) < 2:
-        suggested = conversation.client_name or conversation.profile_name
+        session = session_for(conversation.phone)
+        suggested = session.profile_name if privacy_enabled() else (conversation.client_name or conversation.profile_name)
         if suggested and _normalized(text) in {"ok", "sì", "si", "va bene", suggested.lower()}:
             name = suggested
         else:
             return [text_message("Scrivi il tuo nome e cognome, per favore.")]
-    conversation.client_name = name
-    payload["client_name"] = name
+    session = session_for(conversation.phone)
+    if session.phone:
+        remember_session(session.phone, client_name=name)
+    if privacy_enabled():
+        conversation.client_name = conversation.display_code or conversation.client_name
+    else:
+        conversation.client_name = name
+        payload["client_name"] = name
     service = db.get(Service, payload.get("service_id"))
     start_at = datetime.fromisoformat(payload["start_at"])
     _set_state(conversation, "booking_confirm", payload)
@@ -449,7 +460,7 @@ def _handle_booking_confirm(db, conversation, choice, text, interactive_id, now)
         appointment = create_appointment(
             db,
             phone=conversation.phone,
-            client_name=payload.get("client_name") or conversation.client_name,
+            client_name=payload.get("client_name") or session_for(conversation.phone).client_name or conversation.client_name,
             service_id=int(payload["service_id"]),
             start_at=datetime.fromisoformat(payload["start_at"]),
             now=now,
@@ -465,7 +476,7 @@ def _handle_booking_confirm(db, conversation, choice, text, interactive_id, now)
         text_message(
             f"Prenotazione confermata.\n"
             f"{appointment.service.name} — {format_datetime(appointment.start_at)}\n"
-            f"A presto, {appointment.client_name}!"
+            f"A presto, {greeting_name(appointment)}!"
         ),
         main_menu_message(),
     ]

@@ -7,7 +7,10 @@ from app.config import get_settings
 from app.database import get_db
 from app.inbound import process_incoming, send_operator_message, set_handover
 from app.models import Appointment, Conversation, Message, Service, WorkingHour
+from app.calendar import CalendarError
+from app.inbound import resolve_storage_key
 from app.phones import normalize_phone
+from app.privacy import display_code_for_hash, hash_phone, privacy_enabled, storage_key
 from app.scheduling.booking import BookingError, cancel_appointment, create_appointment, reschedule_appointment
 from app.scheduling.slots import available_slots
 from app.schemas import (
@@ -15,6 +18,7 @@ from app.schemas import (
     AppointmentOut,
     ConversationOut,
     DemoInboundIn,
+    DemoSessionOut,
     HandoverIn,
     MessageOut,
     OperatorMessageIn,
@@ -31,18 +35,28 @@ from app.timeutils import combine_local, ensure_aware, format_time, now_local, t
 router = APIRouter(prefix="/api")
 
 
+def _public_phone(item_phone: str, display_code: str) -> str:
+    if privacy_enabled():
+        return display_code or "Cliente"
+    return item_phone
+
+
 def _appointment_out(item: Appointment) -> AppointmentOut:
+    display = item.display_code or item.client_name
     return AppointmentOut(
         id=item.id,
-        phone=item.phone,
-        client_name=item.client_name,
+        phone=_public_phone(item.phone, display),
+        client_name=display if privacy_enabled() else item.client_name,
+        display_code=display,
+        lookup_id=item.phone,
+        google_event_id=item.google_event_id,
         service_id=item.service_id,
         service_name=item.service.name,
         duration_minutes=item.service.duration_minutes,
         start_at=ensure_aware(item.start_at),
         end_at=ensure_aware(item.end_at),
         status=item.status,
-        notes=item.notes,
+        notes="" if privacy_enabled() else item.notes,
     )
 
 
@@ -55,6 +69,8 @@ def read_settings() -> SettingsOut:
         whatsapp_mode=settings.whatsapp_mode,
         booking_horizon_days=settings.booking_horizon_days,
         slot_step_minutes=settings.slot_step_minutes,
+        privacy_minimal_db=settings.privacy_minimal_db,
+        google_calendar_enabled=settings.google_calendar_enabled,
     )
 
 
@@ -113,7 +129,10 @@ def list_slots(
     service = db.get(Service, service_id)
     if service is None:
         raise HTTPException(status_code=404, detail="Servizio non trovato")
-    slots = available_slots(db, service, day, exclude_appointment_id=exclude_appointment_id)
+    try:
+        slots = available_slots(db, service, day, exclude_appointment_id=exclude_appointment_id)
+    except CalendarError as exc:
+        raise HTTPException(status_code=503, detail=exc.message) from exc
     result = []
     for start in slots:
         end = start + timedelta(minutes=service.duration_minutes)
@@ -130,7 +149,7 @@ def list_appointments(
 ) -> list[AppointmentOut]:
     query = db.query(Appointment).options(joinedload(Appointment.service))
     if phone:
-        query = query.filter(Appointment.phone == normalize_phone(phone))
+        query = query.filter(Appointment.phone == storage_key(phone))
     if status:
         query = query.filter(Appointment.status == status)
     if day:
@@ -196,13 +215,15 @@ def list_conversations(db: Session = Depends(get_db)) -> list[ConversationOut]:
         )
         result.append(
             ConversationOut(
-                phone=item.phone,
-                profile_name=item.profile_name,
-                client_name=item.client_name,
+                phone=_public_phone(item.phone, item.display_code),
+                lookup_id=item.phone,
+                display_code=item.display_code,
+                profile_name="" if privacy_enabled() else item.profile_name,
+                client_name=item.display_code if privacy_enabled() else item.client_name,
                 state=item.state,
                 handover_active=item.handover_active,
                 updated_at=item.updated_at,
-                last_message=last.body if last else "",
+                last_message="" if privacy_enabled() else (last.body if last else ""),
             )
         )
     return result
@@ -211,15 +232,19 @@ def list_conversations(db: Session = Depends(get_db)) -> list[ConversationOut]:
 @router.get("/conversations/{phone}/messages", response_model=list[MessageOut])
 def conversation_messages(phone: str, db: Session = Depends(get_db)) -> list[Message]:
     try:
-        normalized = normalize_phone(phone)
+        key = resolve_storage_key(phone)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return (
+    rows = (
         db.query(Message)
-        .filter(Message.phone == normalized)
+        .filter(Message.phone == key)
         .order_by(Message.created_at, Message.id)
         .all()
     )
+    if privacy_enabled():
+        for row in rows:
+            row.phone = ""
+    return rows
 
 
 @router.post("/conversations/{phone}/handover", response_model=ConversationOut)
@@ -229,9 +254,11 @@ def toggle_handover(phone: str, payload: HandoverIn, db: Session = Depends(get_d
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ConversationOut(
-        phone=conversation.phone,
-        profile_name=conversation.profile_name,
-        client_name=conversation.client_name,
+        phone=_public_phone(conversation.phone, conversation.display_code),
+        lookup_id=conversation.phone,
+        display_code=conversation.display_code,
+        profile_name="" if privacy_enabled() else conversation.profile_name,
+        client_name=conversation.display_code if privacy_enabled() else conversation.client_name,
         state=conversation.state,
         handover_active=conversation.handover_active,
         updated_at=conversation.updated_at,
@@ -252,14 +279,34 @@ def demo_inbound(payload: DemoInboundIn, db: Session = Depends(get_db)) -> list[
             interactive_title=payload.interactive_title,
             profile_name=payload.profile_name or "",
         )
-        normalized = normalize_phone(payload.phone)
+        key = resolve_storage_key(payload.phone)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return (
+    rows = (
         db.query(Message)
-        .filter(Message.phone == normalized)
+        .filter(Message.phone == key)
         .order_by(Message.created_at, Message.id)
         .all()
+    )
+    if privacy_enabled():
+        for row in rows:
+            row.phone = ""
+    return rows
+
+
+@router.get("/demo/session/{phone}", response_model=DemoSessionOut)
+def demo_session(phone: str, db: Session = Depends(get_db)) -> DemoSessionOut:
+    try:
+        key = resolve_storage_key(phone)
+        digest = hash_phone(phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    conversation = db.get(Conversation, key)
+    return DemoSessionOut(
+        lookup_id=key,
+        display_code=display_code_for_hash(digest),
+        handover_active=bool(conversation.handover_active) if conversation else False,
+        privacy_minimal_db=privacy_enabled(),
     )
 
 

@@ -27,6 +27,15 @@ class Settings(BaseSettings):
     booking_horizon_days: int = 14
     min_notice_minutes: int = 60
 
+    privacy_minimal_db: bool = True
+    privacy_hash_pepper: str = "cambia-questo-pepper-in-produzione"
+
+    google_calendar_enabled: bool = False
+    google_calendar_id: str = ""
+    google_service_account_file: str = ""
+    google_service_account_json: str = ""
+    google_calendar_adapter: str = "google"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [item.strip() for item in self.cors_origins.split(",") if item.strip()]

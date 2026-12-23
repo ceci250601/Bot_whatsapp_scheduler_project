@@ -42,6 +42,9 @@ class AppointmentOut(BaseModel):
     id: int
     phone: str
     client_name: str
+    display_code: str = ""
+    lookup_id: str = ""
+    google_event_id: str | None = None
     service_id: int
     service_name: str
     duration_minutes: int
@@ -61,6 +64,8 @@ class SlotOut(BaseModel):
 
 class ConversationOut(BaseModel):
     phone: str
+    lookup_id: str = ""
+    display_code: str = ""
     profile_name: str
     client_name: str
     state: str
@@ -106,3 +111,12 @@ class SettingsOut(BaseModel):
     whatsapp_mode: str
     booking_horizon_days: int
     slot_step_minutes: int
+    privacy_minimal_db: bool = True
+    google_calendar_enabled: bool = False
+
+
+class DemoSessionOut(BaseModel):
+    lookup_id: str
+    display_code: str
+    handover_active: bool
+    privacy_minimal_db: bool

@@ -59,8 +59,11 @@ class Appointment(Base):
     __tablename__ = "appointments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    phone: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    phone: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    phone_hash: Mapped[str] = mapped_column(String(64), index=True, default="", nullable=False)
+    display_code: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     client_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    google_event_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     service_id: Mapped[int] = mapped_column(ForeignKey("services.id"), nullable=False)
     start_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True, nullable=False)
     end_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
@@ -75,7 +78,9 @@ class Appointment(Base):
 class Conversation(Base):
     __tablename__ = "conversations"
 
-    phone: Mapped[str] = mapped_column(String(32), primary_key=True)
+    phone: Mapped[str] = mapped_column(String(80), primary_key=True)
+    phone_hash: Mapped[str] = mapped_column(String(64), index=True, default="", nullable=False)
+    display_code: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     profile_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     client_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     state: Mapped[str] = mapped_column(String(40), default="idle", nullable=False)
@@ -89,7 +94,7 @@ class Message(Base):
     __table_args__ = (UniqueConstraint("wa_message_id", name="uq_messages_wa_message_id"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    phone: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    phone: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
     direction: Mapped[str] = mapped_column(String(16), nullable=False)
     sender: Mapped[str] = mapped_column(String(16), nullable=False)
     wa_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)

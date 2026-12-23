@@ -26,7 +26,16 @@ def db(tmp_path, monkeypatch) -> Session:
     monkeypatch.setenv("MIN_NOTICE_MINUTES", "60")
     monkeypatch.setenv("SLOT_STEP_MINUTES", "10")
     monkeypatch.setenv("BOOKING_HORIZON_DAYS", "14")
+    monkeypatch.setenv("PRIVACY_MINIMAL_DB", "false")
+    monkeypatch.setenv("PRIVACY_HASH_PEPPER", "test-pepper")
+    monkeypatch.setenv("GOOGLE_CALENDAR_ENABLED", "false")
+    monkeypatch.setenv("GOOGLE_CALENDAR_ADAPTER", "memory")
     get_settings.cache_clear()
+    from app.calendar.factory import reset_calendar_client
+    from app.privacy import clear_sessions
+
+    reset_calendar_client()
+    clear_sessions()
 
     configure_engine(url)
     from app import database
@@ -72,8 +81,12 @@ def facciale(db: Session) -> Service:
 def make_appointment(db: Session, service: Service, start: datetime, phone: str = "393331110000") -> Appointment:
     from datetime import timedelta
 
+    from app.privacy import display_code_for_hash, hash_phone
+
     appointment = Appointment(
         phone=phone,
+        phone_hash=hash_phone(phone),
+        display_code=display_code_for_hash(hash_phone(phone)),
         client_name="Maria Rossi",
         service_id=service.id,
         start_at=start,
