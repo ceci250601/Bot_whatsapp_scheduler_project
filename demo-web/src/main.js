@@ -287,6 +287,9 @@ function renderAgenda(body) {
       </button>
     `);
     const events = cell.querySelector(".calendar-events");
+    if (items.length) {
+      events.append(el(`<span class="calendar-count">${items.length}</span>`));
+    }
     for (const item of items.slice(0, 3)) {
       events.append(
         el(`<span class="calendar-event">${escapeHtml(formatTime(item.start_at))} · ${escapeHtml(item.service_name)} · ${escapeHtml(clientLabel(item))}</span>`),
@@ -420,14 +423,19 @@ function renderDashboard() {
         </article>
       `);
       card.querySelector("[data-action=toggle]").addEventListener("click", async () => {
-        await api.updateService(service.id, {
-          name: service.name,
-          short_name: service.short_name,
-          duration_minutes: service.duration_minutes,
-          description: service.description || "",
-          active: !service.active,
-        });
-        await loadAll();
+        try {
+          await api.updateService(service.id, {
+            name: service.name,
+            short_name: service.short_name,
+            duration_minutes: service.duration_minutes,
+            description: service.description || "",
+            active: !service.active,
+          });
+          await loadAll();
+        } catch (error) {
+          state.error = error.message;
+          showError();
+        }
       });
       card.querySelector("[data-action=delete]").addEventListener("click", async () => {
         const confirmed = window.confirm(
