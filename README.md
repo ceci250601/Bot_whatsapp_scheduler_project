@@ -100,6 +100,7 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 5. Tocca **Sposta appuntamento**, scegli un nuovo giorno/orario e conferma.
 6. Tocca **Annulla appuntamento** e conferma la disdetta.
 7. Tocca **Parla con l'operatrice**: il bot smette di rispondere su quella chat. Dalla scheda **Conversazioni** puoi scrivere come operatrice e poi **Riprendi bot**.
+8. Per i promemoria: prenota un appuntamento per **domani**, apri **Agenda studio**, tocca il giorno dell'appuntamento e poi **Invia promemoria**. Il messaggio compare nella scheda **Chat** e sull'appuntamento compare il badge **Promemoria inviato**.
 
 ### 3. Controlla Agenda e slot liberi
 
@@ -108,6 +109,7 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 3. Con la privacy attiva (`PRIVACY_MINIMAL_DB=true`, valore predefinito) e Calendar spento, l'appuntamento compare con un codice anonimo del tipo `Cliente #XXXX` (ad esempio `Cliente #A3F9`). Il codice è ricavato dall'hash HMAC del numero WhatsApp. Se `GOOGLE_CALENDAR_ENABLED=true`, agenda e conversazioni mostrano il nome letto al volo dall'evento Calendar. Con `PRIVACY_MINIMAL_DB=false` la dashboard mostra i nomi salvati sul server.
 4. Apri la scheda **Slot liberi**, scegli lo stesso servizio e lo stesso giorno: lo slot appena occupato non è più disponibile.
 5. Dopo uno spostamento o un annullamento, ricontrolla Agenda e Slot liberi: l'elenco si aggiorna da solo.
+6. Per provare subito i promemoria senza aspettare lo scheduler, usa il pulsante **Invia promemoria** nella stessa scheda Agenda. Il pulsante invia sia gli appuntamenti già nella finestra di anticipo sia quelli di **domani**, così puoi verificarli anche se mancano più di `REMINDER_HOURS_BEFORE` ore.
 
 ### 3b. Gestisci i servizi
 
@@ -316,6 +318,61 @@ In alternativa al file puoi mettere il JSON in `GOOGLE_SERVICE_ACCOUNT_JSON`. No
 
 Se Google Calendar non risponde, il bot non conferma la prenotazione e chiede di riprovare. I test automatici usano un adapter in memoria (`GOOGLE_CALENDAR_ADAPTER=memory`) e non chiamano Google.
 
+## Promemoria prima dell'appuntamento
+
+Il bot può inviare da solo un promemoria WhatsApp alla cliente **prima** dell'appuntamento, con un anticipo configurabile e comunque inferiore a 24 ore. Il valore predefinito è **20 ore prima**; puoi impostare ad esempio `16` se preferisci un preavviso più corto.
+
+Esempio di messaggio:
+
+> Promemoria: domani giovedì 24 dicembre alle 10:00 hai il tuo appuntamento per Riflessologia plantare presso Studio di Riflessologia. Se hai bisogno di spostarlo o annullarlo, scrivi MENU.
+
+### Come funziona
+
+- All'avvio, se `REMINDERS_ENABLED=true`, il backend controlla gli appuntamenti ogni `REMINDER_CHECK_INTERVAL_SECONDS` secondi (default 300).
+- Vengono selezionati solo gli appuntamenti `confirmed` con `reminder_sent_at` vuoto e inizio compreso tra adesso e `REMINDER_HOURS_BEFORE` ore, nel fuso `Europe/Rome`: `adesso < inizio <= adesso + REMINDER_HOURS_BEFORE`.
+- Dopo un invio riuscito viene salvato `reminder_sent_at`, così lo stesso appuntamento non riceve due volte lo stesso promemoria. Se l'invio fallisce, il campo resta vuoto e il tentativo può essere ripetuto.
+- Se la cliente sposta l'appuntamento, `reminder_sent_at` viene azzerato e partirà un nuovo promemoria per la nuova data.
+- In agenda, gli appuntamenti già avvisati mostrano il badge **Promemoria inviato**.
+
+### Privacy e recapito del numero
+
+In modalità `demo` il promemoria viene scritto nella tabella `Message` con la chiave già usata dall'appuntamento, quindi compare subito nella chat del simulatore anche con `PRIVACY_MINIMAL_DB=true` e `GOOGLE_CALENDAR_ENABLED=false`.
+
+In `cloud_api` o `twilio_sandbox`:
+
+- con `PRIVACY_MINIMAL_DB=false` si usa il telefono in chiaro salvato sull'appuntamento;
+- con `PRIVACY_MINIMAL_DB=true` e `GOOGLE_CALENDAR_ENABLED=true` il numero viene letto **al momento dell'invio** dall'evento Google Calendar collegato (`google_event_id`). In creazione l'evento salva il telefono nella descrizione (`Telefono: …`) e nella proprietà privata `client_phone`, così il recupero è affidabile. Il numero **non** viene scritto su PostgreSQL;
+- se non c'è un telefono recapitabile (privacy attiva e Calendar spento, fuori dalla demo), il bot registra un avviso nei log, salta l'invio e **non** marca `reminder_sent_at`.
+
+### Finestra Meta di 24 ore e template Utility
+
+Con la Cloud API i messaggi di testo libero partono solo se la cliente ha scritto nelle ultime 24 ore. Un promemoria può cadere fuori da quella finestra. In quel caso:
+
+1. In Meta Business Manager crea un template **Utility** in italiano, ad esempio `promemoria_appuntamento`, con tre variabili nel corpo: servizio, data e ora.
+2. Attendi l'approvazione di Meta.
+3. Imposta `WHATSAPP_REMINDER_TEMPLATE_NAME=promemoria_appuntamento` e `WHATSAPP_REMINDER_TEMPLATE_LANG=it`.
+
+Se il nome template è vuoto, il backend invia il testo del promemoria. Twilio Sandbox usa sempre il testo semplice.
+
+### Prova immediata dalla demo
+
+1. Avvia lo stack con `WHATSAPP_MODE=demo`.
+2. Prenota dalla chat un appuntamento per il giorno successivo.
+3. Apri **Agenda studio**, seleziona la data dell'appuntamento e tocca **Invia promemoria**.
+4. Controlla il banner con il numero di promemoria inviati, il badge **Promemoria inviato** e il messaggio nella scheda **Chat**.
+
+Lo stesso invio manuale è disponibile con `POST /api/reminders/run`. Senza parametri usa solo la finestra `REMINDER_HOURS_BEFORE`. Con `include_tomorrow=true` include anche gli appuntamenti di domani, utile per i test.
+
+### Variabili
+
+| Variabile | Default | Significato |
+| --- | --- | --- |
+| `REMINDERS_ENABLED` | `true` | Avvia il controllo automatico all'accensione del backend |
+| `REMINDER_HOURS_BEFORE` | `20` | Ore di anticipo (1–23). Puoi usare `16` o un altro valore sotto le 24 ore |
+| `REMINDER_CHECK_INTERVAL_SECONDS` | `300` | Ogni quanti secondi lo scheduler ricontrolla gli appuntamenti |
+| `WHATSAPP_REMINDER_TEMPLATE_NAME` | vuoto | Nome del template Utility Meta; se valorizzato la Cloud API invia il template |
+| `WHATSAPP_REMINDER_TEMPLATE_LANG` | `it` | Lingua del template |
+
 ## Passare dal numero di test Meta alla Cloud API
 
 La modalità predefinita è `WHATSAPP_MODE=demo`. Per il telefono personale senza account Meta usa la sezione Twilio Try out WhatsApp. Per collegare il numero dello studio serve un'app Meta e un URL HTTPS pubblico (Meta non accetta `localhost`).
@@ -382,7 +439,7 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 - Collega il numero definitivo dello studio (dopo la migrazione dalla app WhatsApp Business, quando Meta lo consente per il tuo account).
 - Aggiungi le collaboratrici come utenti dell'account WhatsApp Business: potranno rispondere a mano quando il bot è in pausa.
 - Tieni `META_APP_SECRET` valorizzato e servi solo HTTPS.
-- I messaggi di sessione (testo, pulsanti, liste) funzionano nella finestra di 24 ore dopo l'ultimo messaggio della cliente. Per scrivere fuori da quella finestra servono template approvati da Meta: non fanno parte di questa v1.
+- I messaggi di sessione (testo, pulsanti, liste) funzionano nella finestra di 24 ore dopo l'ultimo messaggio della cliente. I promemoria automatici possono usare un template Utility approvato da Meta (`WHATSAPP_REMINDER_TEMPLATE_NAME`) per partire anche fuori da quella finestra.
 
 ## Variabili d'ambiente
 
@@ -413,6 +470,11 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `SLOT_STEP_MINUTES` | `10` | Passo tra uno slot e il successivo |
 | `BOOKING_HORIZON_DAYS` | `14` | Giorni prenotabili in avanti |
 | `MIN_NOTICE_MINUTES` | `60` | Preavviso minimo |
+| `REMINDERS_ENABLED` | `true` | Attiva lo scheduler dei promemoria |
+| `REMINDER_HOURS_BEFORE` | `20` | Ore di anticipo del promemoria (1–23; es. `16`) |
+| `REMINDER_CHECK_INTERVAL_SECONDS` | `300` | Intervallo del controllo automatico |
+| `WHATSAPP_REMINDER_TEMPLATE_NAME` | vuoto | Template Utility Meta per i promemoria fuori dalla finestra 24 ore |
+| `WHATSAPP_REMINDER_TEMPLATE_LANG` | `it` | Lingua del template promemoria |
 | `BACKEND_PORT` | `8001` | Porta host del backend |
 | `DEMO_WEB_PORT` | `8080` | Porta host della demo |
 | `POSTGRES_PORT` | `5432` | Porta host di Postgres |
@@ -442,6 +504,7 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `POST` | `/api/appointments` | Crea appuntamento |
 | `POST` | `/api/appointments/{id}/cancel` | Annulla |
 | `POST` | `/api/appointments/{id}/reschedule` | Sposta (`start_at` in query) |
+| `POST` | `/api/reminders/run` | Invia i promemoria in scadenza (`include_tomorrow=true` include anche domani) |
 | `GET` | `/api/slots` | Slot liberi (`service_id`, `day`) |
 | `GET` `POST` `PATCH` | `/api/services` | Elenco, creazione, aggiornamento e disattivazione servizi |
 | `DELETE` | `/api/services/{service_id}` | Eliminazione definitiva; `409` se ci sono appuntamenti confermati futuri |
@@ -472,7 +535,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile ed eliminazione definitiva dei servizi.
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, eliminazione definitiva dei servizi e promemoria automatici.
 
 ## Sviluppo senza Docker
 

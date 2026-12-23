@@ -303,6 +303,14 @@ button { cursor: pointer; }
 }
 .badge.warn { background: #f4e4c4; color: #7a5a16; }
 .badge.off { background: #eee; color: #666; }
+.badge.reminder { margin-top: 8px; background: #e7f3ea; color: #1f4a37; }
+.notice {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #e7f3ea;
+  color: #1f4a37;
+}
 
 .hours-grid {
   display: grid;

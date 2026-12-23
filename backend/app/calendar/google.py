@@ -116,18 +116,34 @@ class GoogleCalendarClient:
             for item in self.list_events(start, end)
         ]
 
-    def create_event(self, *, summary: str, description: str, start: datetime, end: datetime) -> str:
-        body = {
+    def create_event(
+        self,
+        *,
+        summary: str,
+        description: str,
+        start: datetime,
+        end: datetime,
+        phone: str = "",
+    ) -> str:
+        body: dict = {
             "summary": summary,
             "description": description,
             "start": {"dateTime": ensure_aware(start).isoformat(), "timeZone": self.settings.timezone},
             "end": {"dateTime": ensure_aware(end).isoformat(), "timeZone": self.settings.timezone},
         }
+        if phone:
+            body["extendedProperties"] = {"private": {"client_phone": phone}}
         data = self._request("POST", "/calendars/{calendarId}/events", json=body)
         event_id = data.get("id")
         if not event_id:
             raise CalendarError("Google Calendar non ha restituito l'ID evento.")
         return event_id
+
+    def get_event(self, event_id: str) -> dict:
+        data = self._request("GET", f"/calendars/{{calendarId}}/events/{event_id}")
+        if not data or data.get("status") == "cancelled":
+            raise CalendarError("Evento Google Calendar non trovato.")
+        return data
 
     def update_event(self, event_id: str, *, start: datetime, end: datetime, summary: str | None = None) -> None:
         body: dict = {

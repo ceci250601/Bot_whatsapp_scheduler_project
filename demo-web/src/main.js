@@ -64,6 +64,7 @@ const state = {
   slotServiceId: null,
   handover: false,
   error: "",
+  reminderNotice: "",
 };
 
 function el(html) {
@@ -238,7 +239,9 @@ function renderAgenda(body) {
       <button class="ghost" id="month-next" type="button">Mese successivo</button>
       <button class="ghost" id="month-today" type="button">Oggi</button>
       <button class="ghost" id="reload-agenda" type="button">Aggiorna</button>
+      <button class="primary" id="send-reminders" type="button">Invia promemoria</button>
     </div>
+    ${state.reminderNotice ? `<p class="notice" id="reminder-notice">${escapeHtml(state.reminderNotice)}</p>` : ""}
     <div class="agenda-layout">
       <div class="calendar">
         <div class="calendar-weekdays">${WEEKDAYS_SHORT.map((label) => `<span>${label}</span>`).join("")}</div>
@@ -272,6 +275,7 @@ function renderAgenda(body) {
     await loadAll();
   });
   body.querySelector("#reload-agenda").addEventListener("click", loadAll);
+  body.querySelector("#send-reminders").addEventListener("click", sendDueReminders);
 
   const grid = body.querySelector("#calendar-grid");
   for (const day of calendarCells(state.calendarMonth)) {
@@ -320,11 +324,15 @@ function renderAgenda(body) {
     list.innerHTML = `<p class="empty">Nessun appuntamento in questa data.</p>`;
   }
   for (const item of rows) {
+    const reminderBadge = item.reminder_sent_at
+      ? `<span class="badge reminder">Promemoria inviato</span>`
+      : "";
     const card = el(`
       <article class="item">
         <div>
           <h3>${escapeHtml(clientLabel(item))} · ${escapeHtml(item.service_name)}</h3>
           <p>${formatWhen(item.start_at)} · ${escapeHtml(state.settings?.privacy_minimal_db ? (item.display_code || item.phone) : (item.phone || item.display_code))}</p>
+          ${reminderBadge}
         </div>
         <button class="danger" type="button">Annulla</button>
       </article>
@@ -599,6 +607,32 @@ async function sendInteractive(id, title) {
     await refreshDashboard();
     if (state.tab !== "chat") renderDashboard();
     showError();
+  } catch (error) {
+    state.error = error.message;
+    showError();
+  }
+}
+
+function reminderSummary(result) {
+  const sent = Number(result.sent || 0);
+  const skipped = Number(result.skipped || 0);
+  const failed = Number(result.failed || 0);
+  if (sent === 0 && skipped === 0 && failed === 0) {
+    return "Nessun promemoria da inviare in questo momento. Prenota un appuntamento per domani, oppure attendi la finestra di anticipo configurata.";
+  }
+  const parts = [];
+  parts.push(sent === 1 ? "Inviato 1 promemoria." : `Inviati ${sent} promemoria.`);
+  if (skipped) parts.push(skipped === 1 ? "1 saltato." : `${skipped} saltati.`);
+  if (failed) parts.push(failed === 1 ? "1 non riuscito." : `${failed} non riusciti.`);
+  return parts.join(" ");
+}
+
+async function sendDueReminders() {
+  state.error = "";
+  try {
+    const result = await api.runReminders(true);
+    state.reminderNotice = reminderSummary(result);
+    await loadAll();
   } catch (error) {
     state.error = error.message;
     showError();

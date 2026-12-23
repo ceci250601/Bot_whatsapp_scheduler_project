@@ -25,6 +25,11 @@ def ensure_schema(engine: Engine) -> None:
             statements.append("ALTER TABLE appointments ADD COLUMN google_event_id VARCHAR(128)")
         if "service_name" not in appointment_cols:
             statements.append("ALTER TABLE appointments ADD COLUMN service_name VARCHAR(120) DEFAULT ''")
+        if "reminder_sent_at" not in appointment_cols:
+            if engine.dialect.name == "postgresql":
+                statements.append("ALTER TABLE appointments ADD COLUMN reminder_sent_at TIMESTAMPTZ")
+            else:
+                statements.append("ALTER TABLE appointments ADD COLUMN reminder_sent_at DATETIME")
     conversation_cols = _columns(engine, "conversations")
     if conversation_cols:
         if "phone_hash" not in conversation_cols:

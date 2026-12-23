@@ -1,0 +1,285 @@
+from datetime import datetime, timedelta
+
+from app.calendar.factory import memory_calendar, reset_calendar_client
+from app.config import get_settings
+from app.models import Appointment, Conversation, Message
+from app.privacy import clear_sessions, hash_phone
+from app.reminders import run_due_reminders, select_due_appointments
+from app.scheduling.booking import create_appointment, reschedule_appointment
+from tests.conftest import FROZEN_NOW, ROME, make_appointment
+
+PHONE = "393339990001"
+NAME = "Elena Verdi"
+
+
+def _due_start(hours: int = 10) -> datetime:
+    return FROZEN_NOW + timedelta(hours=hours)
+
+
+def _db_dump(db) -> str:
+    chunks = []
+    for row in db.query(Appointment).all():
+        chunks.append(
+            f"{row.phone}|{row.phone_hash}|{row.client_name}|{row.display_code}|{row.notes}|{row.google_event_id}"
+        )
+    for row in db.query(Conversation).all():
+        chunks.append(f"{row.phone}|{row.phone_hash}|{row.client_name}|{row.profile_name}|{row.display_code}")
+    for row in db.query(Message).all():
+        chunks.append(f"{row.phone}|{row.body}|{row.payload}")
+    return "\n".join(chunks)
+
+
+def test_selects_only_confirmed_due_appointments_without_reminder(db, plantare):
+    due = make_appointment(db, plantare, _due_start(10), phone="393331110101")
+    too_far = make_appointment(db, plantare, _due_start(22), phone="393331110102")
+    cancelled = make_appointment(db, plantare, _due_start(8), phone="393331110103")
+    cancelled.status = "cancelled"
+    already = make_appointment(db, plantare, _due_start(6), phone="393331110104")
+    already.reminder_sent_at = FROZEN_NOW
+    past = make_appointment(db, plantare, FROZEN_NOW - timedelta(hours=1), phone="393331110105")
+    db.commit()
+
+    selected = select_due_appointments(db, now=FROZEN_NOW)
+    ids = {item.id for item in selected}
+    assert due.id in ids
+    assert too_far.id not in ids
+    assert cancelled.id not in ids
+    assert already.id not in ids
+    assert past.id not in ids
+
+
+def test_include_tomorrow_adds_next_day_outside_window(db, plantare):
+    tomorrow = make_appointment(
+        db,
+        plantare,
+        datetime(2026, 12, 24, 10, 0, tzinfo=ROME),
+        phone="393331110106",
+    )
+    selected = select_due_appointments(db, now=FROZEN_NOW)
+    assert tomorrow.id not in {item.id for item in selected}
+    with_tomorrow = select_due_appointments(db, now=FROZEN_NOW, include_tomorrow=True)
+    assert tomorrow.id in {item.id for item in with_tomorrow}
+
+
+def test_second_run_does_not_resend(db, plantare):
+    appointment = make_appointment(db, plantare, _due_start(5), phone="393331110107")
+    first = run_due_reminders(db, now=FROZEN_NOW)
+    second = run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert first.sent == 1
+    assert second.sent == 0
+    assert appointment.reminder_sent_at is not None
+    messages = db.query(Message).filter(Message.phone == "393331110107", Message.direction == "outbound").all()
+    assert len(messages) == 1
+
+
+def test_reschedule_resets_reminder_sent_at(db, plantare):
+    appointment = create_appointment(
+        db,
+        phone="393331110108",
+        client_name="Sara",
+        service_id=plantare.id,
+        start_at=datetime(2026, 12, 23, 18, 0, tzinfo=ROME),
+        now=FROZEN_NOW,
+    )
+    run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert appointment.reminder_sent_at is not None
+
+    moved = reschedule_appointment(
+        db,
+        appointment.id,
+        datetime(2026, 12, 24, 11, 0, tzinfo=ROME),
+        phone="393331110108",
+        now=FROZEN_NOW,
+    )
+    assert moved.reminder_sent_at is None
+
+
+def test_demo_mode_writes_reminder_to_messages(db, plantare, monkeypatch):
+    monkeypatch.setenv("PRIVACY_MINIMAL_DB", "true")
+    monkeypatch.setenv("GOOGLE_CALENDAR_ENABLED", "false")
+    get_settings.cache_clear()
+    appointment = create_appointment(
+        db,
+        phone=PHONE,
+        client_name=NAME,
+        service_id=plantare.id,
+        start_at=_due_start(4),
+        now=FROZEN_NOW,
+    )
+    result = run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert result.sent == 1
+    assert appointment.reminder_sent_at is not None
+    stored = db.query(Message).filter(Message.phone == appointment.phone, Message.direction == "outbound").all()
+    assert stored
+    assert "Promemoria:" in stored[-1].body
+    assert plantare.name in stored[-1].body
+    assert "MENU" in stored[-1].body
+    dump = _db_dump(db)
+    assert PHONE not in dump
+    assert NAME not in dump
+
+
+def test_privacy_calendar_extracts_phone_without_persisting_pii(db, plantare, monkeypatch):
+    monkeypatch.setenv("PRIVACY_MINIMAL_DB", "true")
+    monkeypatch.setenv("PRIVACY_HASH_PEPPER", "test-pepper")
+    monkeypatch.setenv("GOOGLE_CALENDAR_ENABLED", "true")
+    monkeypatch.setenv("GOOGLE_CALENDAR_ADAPTER", "memory")
+    monkeypatch.setenv("WHATSAPP_MODE", "cloud_api")
+    monkeypatch.setenv("META_ACCESS_TOKEN", "token")
+    monkeypatch.setenv("META_PHONE_NUMBER_ID", "123")
+    get_settings.cache_clear()
+    reset_calendar_client()
+    clear_sessions()
+
+    appointment = create_appointment(
+        db,
+        phone=PHONE,
+        client_name=NAME,
+        service_id=plantare.id,
+        start_at=_due_start(7),
+        now=FROZEN_NOW,
+    )
+    event = memory_calendar().events[appointment.google_event_id]
+    assert event["extendedProperties"]["private"]["client_phone"] == PHONE
+    clear_sessions()
+
+    sent: list[tuple[str, str]] = []
+
+    def fake_send(self, phone, message):
+        sent.append((phone, message.body))
+        return {"ok": True}
+
+    monkeypatch.setattr("app.whatsapp.cloud.CloudApiTransport.send", fake_send)
+    result = run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert result.sent == 1
+    assert sent and sent[0][0] == PHONE
+    assert appointment.phone == hash_phone(PHONE)
+    dump = _db_dump(db)
+    assert PHONE not in dump
+    assert NAME not in dump
+    assert appointment.reminder_sent_at is not None
+
+
+def test_privacy_without_calendar_skips_in_cloud_mode(db, plantare, monkeypatch):
+    monkeypatch.setenv("PRIVACY_MINIMAL_DB", "true")
+    monkeypatch.setenv("GOOGLE_CALENDAR_ENABLED", "false")
+    monkeypatch.setenv("WHATSAPP_MODE", "cloud_api")
+    get_settings.cache_clear()
+    appointment = create_appointment(
+        db,
+        phone=PHONE,
+        client_name=NAME,
+        service_id=plantare.id,
+        start_at=_due_start(3),
+        now=FROZEN_NOW,
+    )
+    result = run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert result.skipped == 1
+    assert result.sent == 0
+    assert appointment.reminder_sent_at is None
+
+
+def test_cloud_api_uses_template_payload_when_configured(db, plantare, monkeypatch):
+    monkeypatch.setenv("WHATSAPP_MODE", "cloud_api")
+    monkeypatch.setenv("PRIVACY_MINIMAL_DB", "false")
+    monkeypatch.setenv("META_ACCESS_TOKEN", "token")
+    monkeypatch.setenv("META_PHONE_NUMBER_ID", "12345")
+    monkeypatch.setenv("WHATSAPP_REMINDER_TEMPLATE_NAME", "promemoria_appuntamento")
+    monkeypatch.setenv("WHATSAPP_REMINDER_TEMPLATE_LANG", "it")
+    get_settings.cache_clear()
+
+    appointment = make_appointment(db, plantare, _due_start(9), phone="393331110109")
+    calls: list[dict] = []
+
+    class FakeResponse:
+        status_code = 200
+        text = "{}"
+
+        def json(self):
+            return {"messages": [{"id": "wamid.REMINDER"}]}
+
+        def raise_for_status(self):
+            return None
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, json=None, headers=None):
+            calls.append({"url": url, "json": json, "headers": headers})
+            return FakeResponse()
+
+    monkeypatch.setattr("app.whatsapp.cloud.httpx.Client", FakeClient)
+    result = run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert result.sent == 1
+    assert calls
+    payload = calls[0]["json"]
+    assert payload["type"] == "template"
+    assert payload["to"] == "393331110109"
+    assert payload["template"]["name"] == "promemoria_appuntamento"
+    assert payload["template"]["language"]["code"] == "it"
+    parameters = payload["template"]["components"][0]["parameters"]
+    assert parameters[0]["text"] == plantare.name
+    assert parameters[2]["text"] == "17:00"
+
+
+def test_failed_send_does_not_mark_reminder(db, plantare, monkeypatch):
+    monkeypatch.setenv("WHATSAPP_MODE", "twilio_sandbox")
+    monkeypatch.setenv("PRIVACY_MINIMAL_DB", "false")
+    get_settings.cache_clear()
+    appointment = make_appointment(db, plantare, _due_start(4), phone="393331110110")
+
+    def boom(self, phone, message):
+        raise RuntimeError("invio fallito")
+
+    monkeypatch.setattr("app.whatsapp.twilio.TwilioTransport.send", boom)
+    result = run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert result.failed == 1
+    assert appointment.reminder_sent_at is None
+
+
+def test_reminders_run_endpoint(client, db, plantare, monkeypatch):
+    monkeypatch.setattr("app.reminders.now_local", lambda: FROZEN_NOW)
+    due = make_appointment(db, plantare, _due_start(5), phone="393331110111")
+    tomorrow = make_appointment(
+        db,
+        plantare,
+        datetime(2026, 12, 24, 11, 0, tzinfo=ROME),
+        phone="393331110112",
+    )
+
+    first = client.post("/api/reminders/run")
+    assert first.status_code == 200
+    body = first.json()
+    assert body["sent"] == 1
+    assert body["hours_before"] == 20
+    db.refresh(due)
+    db.refresh(tomorrow)
+    assert due.reminder_sent_at is not None
+    assert tomorrow.reminder_sent_at is None
+
+    listed = client.get("/api/appointments", params={"day": "2026-12-23"}).json()
+    match = next(item for item in listed if item["id"] == due.id)
+    assert match["reminder_sent_at"]
+
+    second = client.post("/api/reminders/run", params={"include_tomorrow": True})
+    assert second.status_code == 200
+    assert second.json()["sent"] == 1
+    db.refresh(tomorrow)
+    assert tomorrow.reminder_sent_at is not None
+
+    third = client.post("/api/reminders/run", params={"include_tomorrow": True})
+    assert third.json()["sent"] == 0

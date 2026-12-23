@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,6 +36,19 @@ class Settings(BaseSettings):
     google_service_account_file: str = ""
     google_service_account_json: str = ""
     google_calendar_adapter: str = "google"
+
+    reminders_enabled: bool = True
+    reminder_hours_before: int = Field(default=20, ge=1, le=23)
+    reminder_check_interval_seconds: int = Field(default=300, ge=30, le=86400)
+    whatsapp_reminder_template_name: str = ""
+    whatsapp_reminder_template_lang: str = "it"
+
+    @field_validator("whatsapp_reminder_template_name", "whatsapp_reminder_template_lang", mode="before")
+    @classmethod
+    def _strip_optional_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
     @property
     def cors_origin_list(self) -> list[str]:

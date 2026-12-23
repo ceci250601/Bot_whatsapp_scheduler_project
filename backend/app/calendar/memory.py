@@ -54,6 +54,7 @@ class MemoryCalendarClient:
         description: str,
         start: datetime,
         end: datetime,
+        phone: str = "",
     ) -> str:
         self._maybe_fail()
         event_id = f"gcal-{uuid4().hex[:12]}"
@@ -63,8 +64,17 @@ class MemoryCalendarClient:
             "start": ensure_aware(start),
             "end": ensure_aware(end),
             "status": "confirmed",
+            "client_phone": phone or "",
+            "extendedProperties": {"private": {"client_phone": phone}} if phone else {},
         }
         return event_id
+
+    def get_event(self, event_id: str) -> dict:
+        self._maybe_fail()
+        event = self.events.get(event_id)
+        if event is None or event.get("status") == "cancelled":
+            raise CalendarError("Evento Google Calendar non trovato.")
+        return event
 
     def update_event(self, event_id: str, *, start: datetime, end: datetime, summary: str | None = None) -> None:
         self._maybe_fail()

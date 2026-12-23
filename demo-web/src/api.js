@@ -57,4 +57,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ active }),
     }),
+  runReminders: (includeTomorrow = true) =>
+    request(`/api/reminders/run?include_tomorrow=${includeTomorrow ? "true" : "false"}`, { method: "POST" }),
 };

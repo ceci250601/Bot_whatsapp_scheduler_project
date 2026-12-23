@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS appointments (
     end_at TIMESTAMPTZ NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'confirmed',
     notes TEXT NOT NULL DEFAULT '',
+    reminder_sent_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (end_at > start_at),

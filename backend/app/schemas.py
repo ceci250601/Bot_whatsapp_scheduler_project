@@ -52,6 +52,7 @@ class AppointmentOut(BaseModel):
     end_at: datetime
     status: str
     notes: str
+    reminder_sent_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 
@@ -120,3 +121,11 @@ class DemoSessionOut(BaseModel):
     display_code: str
     handover_active: bool
     privacy_minimal_db: bool
+
+
+class ReminderRunOut(BaseModel):
+    sent: int
+    skipped: int
+    failed: int
+    hours_before: int
+    include_tomorrow: bool = False

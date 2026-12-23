@@ -32,6 +32,11 @@ def db(tmp_path, monkeypatch) -> Session:
     monkeypatch.setenv("PRIVACY_HASH_PEPPER", "test-pepper")
     monkeypatch.setenv("GOOGLE_CALENDAR_ENABLED", "false")
     monkeypatch.setenv("GOOGLE_CALENDAR_ADAPTER", "memory")
+    monkeypatch.setenv("REMINDERS_ENABLED", "false")
+    monkeypatch.setenv("REMINDER_HOURS_BEFORE", "20")
+    monkeypatch.setenv("REMINDER_CHECK_INTERVAL_SECONDS", "300")
+    monkeypatch.setenv("WHATSAPP_REMINDER_TEMPLATE_NAME", "")
+    monkeypatch.setenv("WHATSAPP_REMINDER_TEMPLATE_LANG", "it")
     get_settings.cache_clear()
     from app.calendar.factory import reset_calendar_client
     from app.privacy import clear_sessions

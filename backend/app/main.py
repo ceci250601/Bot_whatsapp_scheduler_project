@@ -11,6 +11,7 @@ from app.api.webhook import router as webhook_router
 from app.config import get_settings
 from app.database import Base, SessionLocal, engine
 from app.models import *  # noqa: F401,F403
+from app.reminder_scheduler import start_reminder_scheduler, stop_reminder_scheduler
 from app.schema_migrate import ensure_schema
 from app.seed import seed_if_empty
 
@@ -53,6 +54,12 @@ def init_db(retries: int = 20) -> None:
 @app.on_event("startup")
 def on_startup() -> None:
     init_db()
+    start_reminder_scheduler()
+
+
+@app.on_event("shutdown")
+def on_shutdown() -> None:
+    stop_reminder_scheduler()
 
 
 @app.get("/health")

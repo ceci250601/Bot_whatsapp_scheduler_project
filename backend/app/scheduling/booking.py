@@ -92,6 +92,7 @@ def create_appointment(
                 description=_event_description(client_name, real_phone, service.name),
                 start=start_at,
                 end=end_at,
+                phone=real_phone,
             )
         except CalendarError as exc:
             raise BookingError(exc.message) from exc
@@ -194,6 +195,7 @@ def reschedule_appointment(
 
     appointment.start_at = new_start
     appointment.end_at = new_end
+    appointment.reminder_sent_at = None
     db.commit()
     db.refresh(appointment)
     return appointment

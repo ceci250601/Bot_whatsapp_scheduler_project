@@ -14,6 +14,7 @@ from app.calendar.names import live_name_for_appointment, live_names_by_event_id
 from app.inbound import resolve_storage_key
 from app.phones import normalize_phone
 from app.privacy import display_code_for_hash, hash_phone, privacy_enabled, storage_key
+from app.reminders import run_due_reminders
 from app.scheduling.booking import BookingError, cancel_appointment, create_appointment, reschedule_appointment
 from app.scheduling.slots import available_slots
 from app.schemas import (
@@ -25,6 +26,7 @@ from app.schemas import (
     HandoverIn,
     MessageOut,
     OperatorMessageIn,
+    ReminderRunOut,
     ServiceIn,
     ServiceOut,
     SettingsOut,
@@ -83,6 +85,7 @@ def _appointment_out(item: Appointment, live_name: str = "") -> AppointmentOut:
         end_at=ensure_aware(item.end_at),
         status=item.status,
         notes="" if privacy_enabled() else item.notes,
+        reminder_sent_at=ensure_aware(item.reminder_sent_at) if item.reminder_sent_at else None,
     )
 
 
@@ -440,6 +443,15 @@ def demo_operator(phone: str, payload: OperatorMessageIn, db: Session = Depends(
         return send_operator_message(db, phone, payload.text)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/reminders/run", response_model=ReminderRunOut)
+def run_reminders_api(
+    include_tomorrow: bool = Query(default=False),
+    db: Session = Depends(get_db),
+) -> ReminderRunOut:
+    result = run_due_reminders(db, include_tomorrow=include_tomorrow)
+    return ReminderRunOut(**result.as_dict())
 
 
 @router.get("/agenda")
