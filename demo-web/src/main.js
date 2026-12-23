@@ -101,6 +101,32 @@ function formatTime(iso) {
   }).format(new Date(iso));
 }
 
+function appendLinkedText(parent, text) {
+  const value = String(text ?? "");
+  const regex = /(https?:\/\/[^\s]+)/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = regex.exec(value)) !== null) {
+    if (match.index > lastIndex) {
+      parent.append(document.createTextNode(value.slice(lastIndex, match.index)));
+    }
+    const raw = match[1];
+    const url = raw.replace(/[),.;]+$/, "");
+    const trailing = raw.slice(url.length);
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = url;
+    parent.append(link);
+    if (trailing) parent.append(document.createTextNode(trailing));
+    lastIndex = match.index + raw.length;
+  }
+  if (lastIndex < value.length) {
+    parent.append(document.createTextNode(value.slice(lastIndex)));
+  }
+}
+
 function romeDay(iso) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Rome",
@@ -196,7 +222,7 @@ function renderChat() {
   for (const message of state.messages) {
     const outbound = message.direction === "outbound";
     const bubble = el(`<div class="bubble ${outbound ? "out" : "in"} ${message.sender === "operator" ? "operator" : ""}"></div>`);
-    bubble.append(document.createTextNode(message.body || ""));
+    appendLinkedText(bubble, message.body || "");
     const payload = message.payload || {};
     if (outbound && payload.kind === "buttons") {
       const box = el(`<div class="quick-replies"></div>`);

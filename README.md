@@ -47,7 +47,7 @@ Flusso:
 | `backend` | Webhook, API REST, logica bot | [http://localhost:8001](http://localhost:8001) |
 | `db` | PostgreSQL | `localhost:5432` |
 
-Il frontend Nginx inoltra `/api`, `/webhook`, `/webhook/twilio` e `/health` al backend.
+Il frontend Nginx inoltra `/api`, `/webhook`, `/webhook/twilio`, `/calendar` e `/health` al backend.
 
 ## Avvio rapido con Docker
 
@@ -95,7 +95,7 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 
 1. Apri la scheda **Chat** e lascia il numero fittizio predefinito (oppure scegline uno dal menu a tendina).
 2. Scrivi `Ciao` e invia: il bot risponde con il menu.
-3. Tocca **Prenota appuntamento** e completa il flusso: servizio → giorno → orario → nome → conferma.
+3. Tocca **Prenota appuntamento** e completa il flusso: servizio → giorno → orario → nome → conferma. Nel messaggio di conferma compare **Aggiungi al calendario** con un link cliccabile.
 4. Tocca **I miei appuntamenti** e controlla che la prenotazione appena creata sia elencata.
 5. Tocca **Sposta appuntamento**, scegli un nuovo giorno/orario e conferma.
 6. Tocca **Annulla appuntamento** e conferma la disdetta.
@@ -318,6 +318,57 @@ In alternativa al file puoi mettere il JSON in `GOOGLE_SERVICE_ACCOUNT_JSON`. No
 
 Se Google Calendar non risponde, il bot non conferma la prenotazione e chiede di riprovare. I test automatici usano un adapter in memoria (`GOOGLE_CALENDAR_ADAPTER=memory`) e non chiamano Google.
 
+## Link «Aggiungi al calendario» (promemoria gratuito)
+
+Oltre al promemoria WhatsApp, il bot può offrire alla cliente un modo **gratuito** per salvarsi l'appuntamento nel calendario del telefono, con un avviso il giorno prima. Tutto avviene nel messaggio di conferma del bot: **non serve alcun template Meta** e non si modifica nulla sulla dashboard WhatsApp.
+
+Quando la cliente conferma una prenotazione o uno spostamento, il bot aggiunge:
+
+- un link **Google Calendar** (`calendar.google.com/...&action=TEMPLATE`), che apre l'evento già compilato su Android e sul web;
+- se è configurato `PUBLIC_BASE_URL`, anche un file **`.ics`** servito dal backend, con un `VALARM` (default 24 ore prima). Su iPhone il file si apre in Calendario Apple; funziona anche con altri calendari.
+
+L'annullamento **non** include questi link.
+
+Perché è gratuito: il messaggio è una normale risposta di sessione WhatsApp, già prevista dopo che la cliente ha scritto. Non si paga un template Utility e non si usa l'API Calendar di Google per la cliente. Il link Google è solo un URL pubblico; il file `.ics` è generato dal bot.
+
+Il contenuto dell'evento è solo nome studio, servizio, data/ora e, se impostato, `STUDIO_ADDRESS`. Non ci sono nome né telefono della cliente, anche con `PRIVACY_MINIMAL_DB=true`.
+
+Il file `.ics` non usa l'id numerico in chiaro come unica protezione: l'URL contiene un token HMAC. Un token sbagliato, un appuntamento annullato o `CALENDAR_LINK_ENABLED=false` rispondono `404`.
+
+### Configurazione
+
+```bash
+CALENDAR_LINK_ENABLED=true
+# Demo locale, così il file .ics è raggiungibile da http://localhost:8080
+PUBLIC_BASE_URL=http://localhost:8080
+STUDIO_ADDRESS=Via Roma 10, Milano
+CALENDAR_ALERT_HOURS_BEFORE=24
+# Opzionale: se vuoto viene usato PRIVACY_HASH_PEPPER
+CALENDAR_LINK_SECRET=
+```
+
+Senza `PUBLIC_BASE_URL` resta comunque il link Google. Per i test sul telefono con Twilio o Cloud API, `PUBLIC_BASE_URL` deve essere l'URL HTTPS pubblico del backend (o della demo, che inoltra `/calendar`).
+
+Il link Google non può impostare un avviso personalizzato: il promemoria del giorno prima è nel file `.ics`. La cliente può comunque aggiungere un avviso a mano dopo aver salvato l'evento Google.
+
+### Prova dalla demo
+
+1. In `.env` imposta `CALENDAR_LINK_ENABLED=true` e `PUBLIC_BASE_URL=http://localhost:8080`, poi riavvia con `docker compose up --build`.
+2. Dalla scheda **Chat** completa una prenotazione.
+3. Nel messaggio di conferma tocca il link Google: si apre il modello evento. Tocca il link `.ics`: il browser scarica `appuntamento.ics`.
+4. Sposta l'appuntamento: il nuovo messaggio di conferma contiene di nuovo i link, con il nuovo orario.
+5. Annulla: il messaggio di disdetta non contiene link calendario.
+
+### Variabili
+
+| Variabile | Default | Significato |
+| --- | --- | --- |
+| `CALENDAR_LINK_ENABLED` | `true` | Aggiunge i link calendario a conferma e spostamento |
+| `PUBLIC_BASE_URL` | vuoto | Base URL pubblica per il file `.ics`; se vuoto resta solo il link Google |
+| `STUDIO_ADDRESS` | vuoto | Indirizzo incluso nell'evento, se valorizzato |
+| `CALENDAR_ALERT_HOURS_BEFORE` | `24` | Anticipo del `VALARM` nel file `.ics` (`0` = nessun avviso) |
+| `CALENDAR_LINK_SECRET` | vuoto | Segreto HMAC dei token `.ics`; se vuoto usa `PRIVACY_HASH_PEPPER` |
+
 ## Promemoria prima dell'appuntamento
 
 Il bot può inviare da solo un promemoria WhatsApp alla cliente **prima** dell'appuntamento, con un anticipo configurabile e comunque inferiore a 24 ore. Il valore predefinito è **20 ore prima**; puoi impostare ad esempio `16` se preferisci un preavviso più corto.
@@ -470,6 +521,11 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `SLOT_STEP_MINUTES` | `10` | Passo tra uno slot e il successivo |
 | `BOOKING_HORIZON_DAYS` | `14` | Giorni prenotabili in avanti |
 | `MIN_NOTICE_MINUTES` | `60` | Preavviso minimo |
+| `CALENDAR_LINK_ENABLED` | `true` | Link «Aggiungi al calendario» dopo conferma e spostamento |
+| `PUBLIC_BASE_URL` | vuoto | URL pubblico per il file `.ics` della cliente |
+| `STUDIO_ADDRESS` | vuoto | Indirizzo dello studio nell'evento calendario |
+| `CALENDAR_ALERT_HOURS_BEFORE` | `24` | Ore di anticipo dell'avviso nel file `.ics` |
+| `CALENDAR_LINK_SECRET` | vuoto | Segreto HMAC dei token `.ics` (fallback: `PRIVACY_HASH_PEPPER`) |
 | `REMINDERS_ENABLED` | `true` | Attiva lo scheduler dei promemoria |
 | `REMINDER_HOURS_BEFORE` | `20` | Ore di anticipo del promemoria (1–23; es. `16`) |
 | `REMINDER_CHECK_INTERVAL_SECONDS` | `300` | Intervallo del controllo automatico |
@@ -489,6 +545,7 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `POST` | `/webhook` | Messaggi in arrivo (testo, pulsanti, liste) |
 | `POST` | `/webhook/twilio` | Webhook Twilio Try out WhatsApp / Sandbox (`From`, `Body`, form urlencoded) |
 | `GET` | `/health` | Stato del backend e modalità WhatsApp |
+| `GET` | `/calendar/{token}.ics` | File calendario della cliente (token HMAC; `404` se non valido) |
 
 ### Demo e agenda
 
@@ -535,7 +592,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, eliminazione definitiva dei servizi e promemoria automatici.
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, eliminazione definitiva dei servizi, promemoria automatici e link calendario (Google e file `.ics`).
 
 ## Sviluppo senza Docker
 

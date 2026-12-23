@@ -37,6 +37,11 @@ def db(tmp_path, monkeypatch) -> Session:
     monkeypatch.setenv("REMINDER_CHECK_INTERVAL_SECONDS", "300")
     monkeypatch.setenv("WHATSAPP_REMINDER_TEMPLATE_NAME", "")
     monkeypatch.setenv("WHATSAPP_REMINDER_TEMPLATE_LANG", "it")
+    monkeypatch.setenv("CALENDAR_LINK_ENABLED", "true")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "")
+    monkeypatch.setenv("STUDIO_ADDRESS", "")
+    monkeypatch.setenv("CALENDAR_ALERT_HOURS_BEFORE", "24")
+    monkeypatch.setenv("CALENDAR_LINK_SECRET", "test-calendar-secret")
     get_settings.cache_clear()
     from app.calendar.factory import reset_calendar_client
     from app.privacy import clear_sessions

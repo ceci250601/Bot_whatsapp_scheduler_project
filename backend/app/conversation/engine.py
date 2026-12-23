@@ -4,6 +4,7 @@ from datetime import date, datetime
 
 from sqlalchemy.orm import Session
 
+from app.client_calendar import with_calendar_links
 from app.config import get_settings
 from app.models import Appointment, Conversation, Service
 from app.privacy import privacy_enabled, remember_session, session_for
@@ -480,9 +481,12 @@ def _handle_booking_confirm(db, conversation, choice, text, interactive_id, now)
     db.commit()
     return [
         text_message(
-            f"Prenotazione confermata.\n"
-            f"{_appointment_service_name(appointment)} — {format_datetime(appointment.start_at)}\n"
-            f"A presto, {greeting_name(appointment)}!"
+            with_calendar_links(
+                f"Prenotazione confermata.\n"
+                f"{_appointment_service_name(appointment)} — {format_datetime(appointment.start_at)}\n"
+                f"A presto, {greeting_name(appointment)}!",
+                appointment,
+            )
         ),
         main_menu_message(),
     ]
@@ -682,7 +686,12 @@ def _handle_move_confirm(db, conversation, choice, text, interactive_id, now):
     _set_state(conversation, "idle")
     db.commit()
     return [
-        text_message(f"Appuntamento spostato a {format_datetime(appointment.start_at)}."),
+        text_message(
+            with_calendar_links(
+                f"Appuntamento spostato a {format_datetime(appointment.start_at)}.",
+                appointment,
+            )
+        ),
         main_menu_message(),
     ]
 

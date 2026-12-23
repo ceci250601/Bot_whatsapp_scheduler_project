@@ -91,13 +91,26 @@ def public_client_name(real_name: str, phone_hash: str) -> str:
     return real_name
 
 
+_URL_RE = re.compile(r"https?://[^\s]+")
+_PHONE_RE = re.compile(r"\+?\d[\d\s().-]{7,}\d")
+
+
 def redact_text(text: str, *secrets: str) -> str:
     redacted = text or ""
+    urls: list[str] = []
+
+    def _stash(match: re.Match[str]) -> str:
+        urls.append(match.group(0))
+        return f"\x00URL{len(urls) - 1}\x00"
+
+    redacted = _URL_RE.sub(_stash, redacted)
     for secret in secrets:
         value = (secret or "").strip()
         if len(value) >= 2:
             redacted = redacted.replace(value, "[dato riservato]")
-    redacted = re.sub(r"\+?\d[\d\s().-]{7,}\d", "[numero]", redacted)
+    redacted = _PHONE_RE.sub("[numero]", redacted)
+    for index, url in enumerate(urls):
+        redacted = redacted.replace(f"\x00URL{index}\x00", url)
     return redacted
 
 

@@ -43,7 +43,20 @@ class Settings(BaseSettings):
     whatsapp_reminder_template_name: str = ""
     whatsapp_reminder_template_lang: str = "it"
 
-    @field_validator("whatsapp_reminder_template_name", "whatsapp_reminder_template_lang", mode="before")
+    calendar_link_enabled: bool = True
+    public_base_url: str = ""
+    studio_address: str = ""
+    calendar_alert_hours_before: int = Field(default=24, ge=0, le=168)
+    calendar_link_secret: str = ""
+
+    @field_validator(
+        "whatsapp_reminder_template_name",
+        "whatsapp_reminder_template_lang",
+        "public_base_url",
+        "studio_address",
+        "calendar_link_secret",
+        mode="before",
+    )
     @classmethod
     def _strip_optional_text(cls, value: object) -> object:
         if isinstance(value, str):
