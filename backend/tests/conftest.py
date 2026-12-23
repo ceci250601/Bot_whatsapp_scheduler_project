@@ -23,6 +23,8 @@ def db(tmp_path, monkeypatch) -> Session:
     monkeypatch.setenv("WHATSAPP_MODE", "demo")
     monkeypatch.setenv("META_VERIFY_TOKEN", "test-verify-token")
     monkeypatch.setenv("META_APP_SECRET", "")
+    monkeypatch.delenv("TWILIO_ACCOUNT_SID", raising=False)
+    monkeypatch.delenv("TWILIO_AUTH_TOKEN", raising=False)
     monkeypatch.setenv("MIN_NOTICE_MINUTES", "60")
     monkeypatch.setenv("SLOT_STEP_MINUTES", "10")
     monkeypatch.setenv("BOOKING_HORIZON_DAYS", "14")
