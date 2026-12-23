@@ -2,11 +2,49 @@ import "./styles.css";
 import { api } from "./api.js";
 
 const WEEKDAYS = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
+const WEEKDAYS_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
+const MONTHS = [
+  "Gennaio",
+  "Febbraio",
+  "Marzo",
+  "Aprile",
+  "Maggio",
+  "Giugno",
+  "Luglio",
+  "Agosto",
+  "Settembre",
+  "Ottobre",
+  "Novembre",
+  "Dicembre",
+];
 const PRESET_PHONES = [
   { phone: "393331110001", name: "Maria Rossi" },
   { phone: "393332220002", name: "Luca Bianchi" },
   { phone: "393333330003", name: "Giulia Verdi" },
 ];
+const TABS = [
+  { id: "chat", label: "Chat" },
+  { id: "agenda", label: "Agenda studio" },
+  { id: "slots", label: "Slot liberi" },
+  { id: "services", label: "Servizi" },
+  { id: "hours", label: "Orari" },
+  { id: "chats", label: "Conversazioni" },
+];
+
+function romeToday() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Rome",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function monthKey(day) {
+  return String(day).slice(0, 7);
+}
+
+const today = romeToday();
 
 const state = {
   settings: null,
@@ -15,11 +53,14 @@ const state = {
   messages: [],
   conversations: [],
   appointments: [],
+  monthAppointments: [],
   services: [],
   hours: [],
   slots: [],
-  tab: "agenda",
-  day: new Date().toISOString().slice(0, 10),
+  tab: "chat",
+  day: today,
+  calendarMonth: monthKey(today),
+  selectedDay: today,
   slotServiceId: null,
   handover: false,
   error: "",
@@ -59,6 +100,54 @@ function formatTime(iso) {
   }).format(new Date(iso));
 }
 
+function romeDay(iso) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Rome",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(iso));
+}
+
+function clientLabel(item) {
+  return item.client_name || item.profile_name || item.display_code || item.phone || "Cliente";
+}
+
+function privacyHint() {
+  if (state.settings?.privacy_minimal_db && state.settings?.google_calendar_enabled) {
+    return "Privacy attiva: i nomi in chiaro restano solo su Google Calendar e vengono letti al volo per agenda e conversazioni. Se il calendario non risponde, compare il codice Cliente #XXXX.";
+  }
+  if (state.settings?.privacy_minimal_db) {
+    return "Privacy attiva: in agenda e conversazioni compare il codice Cliente #XXXX, generato dal numero. Con Google Calendar attivo i nomi reali si possono leggere al volo dal calendario, senza salvarli sul database.";
+  }
+  return "Privacy disattivata: agenda e conversazioni mostrano i nomi salvati sul server.";
+}
+
+function shiftMonth(month, delta) {
+  const [year, mon] = month.split("-").map(Number);
+  const date = new Date(Date.UTC(year, mon - 1 + delta, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function monthLabel(month) {
+  const [year, mon] = month.split("-").map(Number);
+  return `${MONTHS[mon - 1]} ${year}`;
+}
+
+function calendarCells(month) {
+  const [year, mon] = month.split("-").map(Number);
+  const first = new Date(Date.UTC(year, mon - 1, 1));
+  const mondayIndex = (first.getUTCDay() + 6) % 7;
+  const daysInMonth = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  const cells = [];
+  for (let i = 0; i < mondayIndex; i += 1) cells.push(null);
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    cells.push(`${month}-${String(day).padStart(2, "0")}`);
+  }
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
+
 async function refreshChat() {
   const session = await api.session(state.phone);
   state.lookupId = session.lookup_id;
@@ -70,33 +159,29 @@ async function refreshChat() {
 }
 
 async function refreshDashboard() {
-  const [appointments, services, hours, conversations] = await Promise.all([
-    api.appointments({ status: "confirmed", day: state.tab === "agenda" ? state.day : undefined }),
+  const [services, hours, conversations] = await Promise.all([
     api.services(),
     api.hours(),
     api.conversations(),
   ]);
-  state.appointments = appointments.filter((item) => (state.tab === "agenda" ? true : item.status === "confirmed"));
-  if (state.tab === "agenda") {
-    state.appointments = appointments.filter((item) => item.start_at.slice(0, 10) === state.day || sameRomeDay(item.start_at, state.day));
-  }
   state.services = services;
   state.hours = hours;
   state.conversations = conversations;
-  if (!state.slotServiceId && services[0]) state.slotServiceId = services[0].id;
+  if (!state.slotServiceId && services.find((item) => item.active)) {
+    state.slotServiceId = services.find((item) => item.active).id;
+  }
+  if (state.tab === "agenda") {
+    state.monthAppointments = await api.appointments({
+      status: "confirmed",
+      month: state.calendarMonth,
+    });
+    state.appointments = state.monthAppointments.filter((item) => romeDay(item.start_at) === state.selectedDay);
+  } else {
+    state.appointments = await api.appointments({ status: "confirmed" });
+  }
   if (state.tab === "slots" && state.slotServiceId) {
     state.slots = await api.slots(state.slotServiceId, state.day);
   }
-}
-
-function sameRomeDay(iso, day) {
-  const formatted = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Rome",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(iso));
-  return formatted === day;
 }
 
 function renderChat() {
@@ -138,43 +223,125 @@ function renderChat() {
   chat.scrollTop = chat.scrollHeight;
 }
 
+function renderAgenda(body) {
+  const byDay = new Map();
+  for (const item of state.monthAppointments.filter((row) => row.status === "confirmed")) {
+    const key = romeDay(item.start_at);
+    if (!byDay.has(key)) byDay.set(key, []);
+    byDay.get(key).push(item);
+  }
+  body.innerHTML = `
+    <p class="hint">${escapeHtml(privacyHint())}</p>
+    <div class="dash-toolbar calendar-toolbar">
+      <button class="ghost" id="month-prev" type="button">Mese precedente</button>
+      <strong id="month-label">${escapeHtml(monthLabel(state.calendarMonth))}</strong>
+      <button class="ghost" id="month-next" type="button">Mese successivo</button>
+      <button class="ghost" id="month-today" type="button">Oggi</button>
+      <button class="ghost" id="reload-agenda" type="button">Aggiorna</button>
+    </div>
+    <div class="agenda-layout">
+      <div class="calendar">
+        <div class="calendar-weekdays">${WEEKDAYS_SHORT.map((label) => `<span>${label}</span>`).join("")}</div>
+        <div class="calendar-grid" id="calendar-grid"></div>
+      </div>
+      <section class="day-detail">
+        <h2 id="day-detail-title"></h2>
+        <div class="cards" id="agenda-list"></div>
+      </section>
+    </div>
+  `;
+  body.querySelector("#month-prev").addEventListener("click", async () => {
+    state.calendarMonth = shiftMonth(state.calendarMonth, -1);
+    if (!state.selectedDay.startsWith(state.calendarMonth)) {
+      state.selectedDay = `${state.calendarMonth}-01`;
+    }
+    await loadAll();
+  });
+  body.querySelector("#month-next").addEventListener("click", async () => {
+    state.calendarMonth = shiftMonth(state.calendarMonth, 1);
+    if (!state.selectedDay.startsWith(state.calendarMonth)) {
+      state.selectedDay = `${state.calendarMonth}-01`;
+    }
+    await loadAll();
+  });
+  body.querySelector("#month-today").addEventListener("click", async () => {
+    const current = romeToday();
+    state.calendarMonth = monthKey(current);
+    state.selectedDay = current;
+    state.day = current;
+    await loadAll();
+  });
+  body.querySelector("#reload-agenda").addEventListener("click", loadAll);
+
+  const grid = body.querySelector("#calendar-grid");
+  for (const day of calendarCells(state.calendarMonth)) {
+    if (!day) {
+      grid.append(el(`<div class="calendar-cell empty-cell"></div>`));
+      continue;
+    }
+    const items = byDay.get(day) || [];
+    const cell = el(`
+      <button type="button" class="calendar-cell ${day === state.selectedDay ? "selected" : ""} ${day === romeToday() ? "today" : ""}">
+        <span class="calendar-daynum">${Number(day.slice(8))}</span>
+        <span class="calendar-events"></span>
+      </button>
+    `);
+    const events = cell.querySelector(".calendar-events");
+    if (items.length) {
+      events.append(el(`<span class="calendar-count">${items.length}</span>`));
+    }
+    for (const item of items.slice(0, 3)) {
+      events.append(
+        el(`<span class="calendar-event">${escapeHtml(formatTime(item.start_at))} · ${escapeHtml(item.service_name)} · ${escapeHtml(clientLabel(item))}</span>`),
+      );
+    }
+    if (items.length > 3) {
+      events.append(el(`<span class="calendar-more">+${items.length - 3} altri</span>`));
+    }
+    cell.addEventListener("click", async () => {
+      state.selectedDay = day;
+      state.day = day;
+      await loadAll();
+    });
+    grid.append(cell);
+  }
+
+  const selectedLabel = new Intl.DateTimeFormat("it-IT", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Europe/Rome",
+  }).format(new Date(`${state.selectedDay}T12:00:00`));
+  body.querySelector("#day-detail-title").textContent = `Appuntamenti di ${selectedLabel}`;
+  const list = body.querySelector("#agenda-list");
+  const rows = (byDay.get(state.selectedDay) || []).slice().sort((a, b) => a.start_at.localeCompare(b.start_at));
+  if (!rows.length) {
+    list.innerHTML = `<p class="empty">Nessun appuntamento in questa data.</p>`;
+  }
+  for (const item of rows) {
+    const card = el(`
+      <article class="item">
+        <div>
+          <h3>${escapeHtml(clientLabel(item))} · ${escapeHtml(item.service_name)}</h3>
+          <p>${formatWhen(item.start_at)} · ${escapeHtml(state.settings?.privacy_minimal_db ? (item.display_code || item.phone) : (item.phone || item.display_code))}</p>
+        </div>
+        <button class="danger" type="button">Annulla</button>
+      </article>
+    `);
+    card.querySelector("button").addEventListener("click", async () => {
+      await api.cancelAppointment(item.id);
+      await loadAll();
+    });
+    list.append(card);
+  }
+}
+
 function renderDashboard() {
   const body = document.querySelector("#dash-body");
   if (!body) return;
   if (state.tab === "agenda") {
-    body.innerHTML = `
-      <div class="dash-toolbar">
-        <input id="agenda-day" type="date" value="${state.day}" />
-        <button class="ghost" id="reload-agenda" type="button">Aggiorna</button>
-      </div>
-      <div class="cards" id="agenda-list"></div>
-    `;
-    body.querySelector("#agenda-day").addEventListener("change", async (event) => {
-      state.day = event.target.value;
-      await loadAll();
-    });
-    body.querySelector("#reload-agenda").addEventListener("click", loadAll);
-    const list = body.querySelector("#agenda-list");
-    const rows = state.appointments.filter((item) => item.status === "confirmed");
-    if (!rows.length) {
-      list.innerHTML = `<p class="empty">Nessun appuntamento in questa data.</p>`;
-    }
-    for (const item of rows) {
-      const card = el(`
-        <article class="item">
-          <div>
-            <h3>${escapeHtml(item.client_name || item.display_code)} · ${escapeHtml(item.service_name)}</h3>
-            <p>${formatWhen(item.start_at)} · ${escapeHtml(item.display_code || item.phone)}</p>
-          </div>
-          <button class="danger" type="button">Annulla</button>
-        </article>
-      `);
-      card.querySelector("button").addEventListener("click", async () => {
-        await api.cancelAppointment(item.id);
-        await loadAll();
-      });
-      list.append(card);
-    }
+    renderAgenda(body);
     return;
   }
 
@@ -208,21 +375,80 @@ function renderDashboard() {
   }
 
   if (state.tab === "services") {
-    body.innerHTML = `<div class="cards" id="service-list"></div>`;
+    body.innerHTML = `
+      <p class="hint">Un servizio disattivato resta in elenco e si può riattivare. Un servizio eliminato sparisce per sempre e non si può recuperare.</p>
+      <form class="service-form" id="service-form">
+        <input name="name" placeholder="Nome servizio" required minlength="2" />
+        <input name="short_name" placeholder="Nome breve" required maxlength="24" />
+        <input name="duration_minutes" type="number" min="1" max="240" placeholder="Minuti" required />
+        <input name="description" placeholder="Descrizione" maxlength="240" />
+        <button class="primary" type="submit">Aggiungi servizio</button>
+      </form>
+      <div class="cards" id="service-list"></div>
+    `;
+    body.querySelector("#service-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = new FormData(form);
+      try {
+        await api.createService({
+          name: String(data.get("name") || "").trim(),
+          short_name: String(data.get("short_name") || "").trim(),
+          duration_minutes: Number(data.get("duration_minutes")),
+          description: String(data.get("description") || "").trim(),
+          active: true,
+        });
+        form.reset();
+        await loadAll();
+      } catch (error) {
+        state.error = error.message;
+        showError();
+      }
+    });
     const list = body.querySelector("#service-list");
+    if (!state.services.length) {
+      list.innerHTML = `<p class="empty">Nessun servizio. Aggiungine uno con il modulo sopra.</p>`;
+    }
     for (const service of state.services) {
       const card = el(`
-        <article class="item">
+        <article class="item ${service.active ? "" : "inactive"}">
           <div>
-            <h3>${escapeHtml(service.name)}</h3>
+            <h3>${escapeHtml(service.name)} ${service.active ? "" : `<span class="badge off">Disattivato</span>`}</h3>
             <p>${service.duration_minutes} minuti · ${escapeHtml(service.description || "")}</p>
           </div>
-          <button class="ghost" type="button">${service.active ? "Disattiva" : "Attiva"}</button>
+          <div class="item-actions">
+            <button class="ghost" type="button" data-action="toggle">${service.active ? "Disattiva" : "Riattiva"}</button>
+            <button class="danger" type="button" data-action="delete">Elimina</button>
+          </div>
         </article>
       `);
-      card.querySelector("button").addEventListener("click", async () => {
-        await api.updateService(service.id, { ...service, active: !service.active });
-        await loadAll();
+      card.querySelector("[data-action=toggle]").addEventListener("click", async () => {
+        try {
+          await api.updateService(service.id, {
+            name: service.name,
+            short_name: service.short_name,
+            duration_minutes: service.duration_minutes,
+            description: service.description || "",
+            active: !service.active,
+          });
+          await loadAll();
+        } catch (error) {
+          state.error = error.message;
+          showError();
+        }
+      });
+      card.querySelector("[data-action=delete]").addEventListener("click", async () => {
+        const confirmed = window.confirm(
+          `Eliminare definitivamente «${service.name}»?\n\nL'operazione è irreversibile: il servizio non potrà essere recuperato. Se ci sono appuntamenti confermati futuri, l'eliminazione verrà bloccata.`,
+        );
+        if (!confirmed) return;
+        try {
+          await api.deleteService(service.id);
+          await loadAll();
+        } catch (error) {
+          state.error = error.message;
+          showError();
+        }
       });
       list.append(card);
     }
@@ -278,17 +504,17 @@ function renderDashboard() {
     return;
   }
 
-  body.innerHTML = `<div class="cards" id="conversation-list"></div>`;
+  body.innerHTML = `<p class="hint">${escapeHtml(privacyHint())}</p><div class="cards" id="conversation-list"></div>`;
   const list = body.querySelector("#conversation-list");
   if (!state.conversations.length) {
-    list.innerHTML = `<p class="empty">Nessuna conversazione ancora. Usa il simulatore a sinistra.</p>`;
+    list.innerHTML = `<p class="empty">Nessuna conversazione ancora. Usa la scheda Chat.</p>`;
   }
   for (const item of state.conversations) {
     const card = el(`
       <article class="item">
         <div>
-          <h3>${escapeHtml(item.client_name || item.display_code || item.phone)}</h3>
-          <p>${escapeHtml(item.display_code || item.phone)} · ${escapeHtml(item.last_message || "Nessun messaggio")}</p>
+          <h3>${escapeHtml(clientLabel(item))}</h3>
+          <p>${escapeHtml(item.phone || item.display_code)} · ${escapeHtml(item.last_message || "Nessun messaggio")}</p>
         </div>
         <div>
           <span class="badge ${item.handover_active ? "warn" : ""}">${item.handover_active ? "Operatrice" : "Bot attivo"}</span>
@@ -304,10 +530,14 @@ function renderDashboard() {
     card.addEventListener("dblclick", async () => {
       if (state.settings?.privacy_minimal_db) return;
       state.phone = item.lookup_id || item.phone;
-      document.querySelector("#phone-input").value = state.phone;
+      const phoneInput = document.querySelector("#phone-input");
+      if (phoneInput) phoneInput.value = state.phone;
+      state.tab = "chat";
+      syncTabs();
       await refreshChat();
       renderChat();
       renderHandoverUi();
+      showPanels();
     });
     list.append(card);
   }
@@ -323,6 +553,21 @@ function renderHandoverUi() {
   if (chat) chat.scrollTop = chat.scrollHeight;
 }
 
+function showPanels() {
+  const chatPanel = document.querySelector("#chat-panel");
+  const dashPanel = document.querySelector("#dash-panel");
+  if (!chatPanel || !dashPanel) return;
+  const chatActive = state.tab === "chat";
+  chatPanel.hidden = !chatActive;
+  dashPanel.hidden = chatActive;
+}
+
+function syncTabs() {
+  document.querySelectorAll(".tabs button").forEach((button) => {
+    button.classList.toggle("active", button.dataset.tab === state.tab);
+  });
+}
+
 async function sendText(text) {
   state.error = "";
   try {
@@ -331,7 +576,8 @@ async function sendText(text) {
     renderChat();
     renderHandoverUi();
     await refreshDashboard();
-    renderDashboard();
+    if (state.tab !== "chat") renderDashboard();
+    showError();
   } catch (error) {
     state.error = error.message;
     showError();
@@ -351,7 +597,8 @@ async function sendInteractive(id, title) {
     renderChat();
     renderHandoverUi();
     await refreshDashboard();
-    renderDashboard();
+    if (state.tab !== "chat") renderDashboard();
+    showError();
   } catch (error) {
     state.error = error.message;
     showError();
@@ -359,8 +606,9 @@ async function sendInteractive(id, title) {
 }
 
 function showError() {
-  const node = document.querySelector("#error");
-  if (node) node.textContent = state.error || "";
+  document.querySelectorAll(".error").forEach((node) => {
+    node.textContent = state.error || "";
+  });
 }
 
 async function loadAll() {
@@ -368,8 +616,10 @@ async function loadAll() {
     await refreshChat();
     await refreshDashboard();
     renderChat();
-    renderDashboard();
+    if (state.tab !== "chat") renderDashboard();
     renderHandoverUi();
+    showPanels();
+    syncTabs();
     showError();
   } catch (error) {
     state.error = error.message;
@@ -388,8 +638,11 @@ function mount() {
         </div>
         <div class="mode-pill" id="mode-pill">Caricamento…</div>
       </header>
+      <nav class="tabs" aria-label="Sezioni della demo">
+        ${TABS.map((tab) => `<button data-tab="${tab.id}" class="${tab.id === state.tab ? "active" : ""}" type="button">${tab.label}</button>`).join("")}
+      </nav>
       <main class="layout">
-        <section class="panel phone">
+        <section class="panel phone" id="chat-panel">
           <div class="phone-screen">
             <div class="wa-header">
               <strong>Assistente studio</strong>
@@ -418,14 +671,8 @@ function mount() {
             </form>
           </div>
         </section>
-        <section class="panel dashboard">
-          <div class="tabs">
-            <button data-tab="agenda" class="active" type="button">Agenda studio</button>
-            <button data-tab="slots" type="button">Slot liberi</button>
-            <button data-tab="services" type="button">Servizi</button>
-            <button data-tab="hours" type="button">Orari</button>
-            <button data-tab="chats" type="button">Conversazioni</button>
-          </div>
+        <section class="panel dashboard" id="dash-panel" hidden>
+          <p class="error dash-error"></p>
           <div class="dash-body" id="dash-body"></div>
         </section>
       </main>
@@ -464,7 +711,10 @@ function mount() {
   root.querySelectorAll(".tabs button").forEach((button) => {
     button.addEventListener("click", async () => {
       state.tab = button.dataset.tab;
-      root.querySelectorAll(".tabs button").forEach((item) => item.classList.toggle("active", item === button));
+      state.error = "";
+      syncTabs();
+      showPanels();
+      showError();
       await loadAll();
     });
   });

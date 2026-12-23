@@ -26,6 +26,8 @@ class BookingError(Exception):
 
 
 def _get_active_service(db: Session, service_id: int) -> Service:
+    if service_id is None:
+        raise BookingError("Il servizio selezionato non è disponibile.")
     service = db.get(Service, service_id)
     if service is None or not service.active:
         raise BookingError("Il servizio selezionato non è disponibile.")
@@ -100,6 +102,7 @@ def create_appointment(
         display_code=display,
         client_name=public_client_name(client_name, phone_digest),
         service_id=service.id,
+        service_name=service.name,
         start_at=start_at,
         end_at=end_at,
         status="confirmed",

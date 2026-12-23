@@ -11,7 +11,7 @@ Sono disponibili tre modalità:
 Il repository include:
 
 - un **backend** FastAPI con webhook Meta, webhook Twilio, motore di disponibilità e flusso conversazionale in italiano (`Europe/Rome`);
-- una **demo web** con simulatore chat in stile WhatsApp e agenda dello studio;
+- una **demo web** a schede a tutta larghezza: chat a pagina intera, agenda mensile, slot, servizi, orari e conversazioni;
 - **PostgreSQL** e avvio completo con Docker Compose.
 
 ## Come si inserisce nel setup multi-utente Meta
@@ -37,13 +37,13 @@ Flusso:
 │   ├── app/
 │   ├── migrations/         # Schema SQL documentato
 │   └── tests/
-└── demo-web/               # Simulatore WhatsApp + agenda
+└── demo-web/               # Demo a schede: chat, agenda mensile, servizi
     └── Dockerfile
 ```
 
 | Servizio | Ruolo | Porta predefinita |
 | --- | --- | --- |
-| `demo-web` | Interfaccia italiana per test e agenda | [http://localhost:8080](http://localhost:8080) |
+| `demo-web` | Interfaccia italiana a schede per chat, agenda e servizi | [http://localhost:8080](http://localhost:8080) |
 | `backend` | Webhook, API REST, logica bot | [http://localhost:8001](http://localhost:8001) |
 | `db` | PostgreSQL | `localhost:5432` |
 
@@ -72,11 +72,15 @@ All'avvio, se il database è vuoto, vengono creati:
 
 Orari iniziali: lunedì–venerdì 09:00–13:00 e 14:30–19:00, sabato 09:00–13:00, domenica chiuso. Si possono modificare dalla demo (schede Servizi e Orari).
 
+Nella scheda **Servizi** puoi aggiungere un trattamento, disattivarlo o riattivarlo, oppure eliminarlo in modo definitivo. Un servizio **disattivato** resta in elenco, sparisce dalle nuove prenotazioni e si può riattivare in qualsiasi momento. Un servizio **eliminato** non si può recuperare: se ci sono appuntamenti confermati futuri l'eliminazione viene rifiutata, così puoi prima annullarli o limitarti a disattivare il servizio.
+
 Il motore calcola gli slot in base a durata del trattamento, fasce di apertura, preavviso minimo e appuntamenti già confermati. Due clienti non possono occupare lo stesso intervallo.
 
 ## Test dalla Demo Web
 
 La demo locale su [http://localhost:8080](http://localhost:8080) permette di provare **tutta la logica del bot a 0 €**: nessuna credenziale Twilio, nessun account Meta, testo libero e pulsanti/liste cliccabili. È il modo più rapido per verificare prenotazione, spostamento, annullamento, agenda e passaggio a operatrice.
+
+Le schede stanno in alto, a tutta larghezza: **Chat**, **Agenda studio**, **Slot liberi**, **Servizi**, **Orari**, **Conversazioni**. La scheda **Chat** mostra il simulatore WhatsApp a pagina intera, così la conversazione resta larga e facile da leggere.
 
 ### 1. Avvia i container e apri la demo
 
@@ -89,7 +93,7 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 
 ### 2. Prova la chat come una cliente
 
-1. Nella chat a sinistra lascia il numero fittizio predefinito (oppure scegline uno dal menu a tendina).
+1. Apri la scheda **Chat** e lascia il numero fittizio predefinito (oppure scegline uno dal menu a tendina).
 2. Scrivi `Ciao` e invia: il bot risponde con il menu.
 3. Tocca **Prenota appuntamento** e completa il flusso: servizio → giorno → orario → nome → conferma.
 4. Tocca **I miei appuntamenti** e controlla che la prenotazione appena creata sia elencata.
@@ -99,10 +103,17 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 
 ### 3. Controlla Agenda e slot liberi
 
-1. Apri la scheda **Agenda studio** e seleziona il giorno della prenotazione.
-2. Con la privacy attiva (`PRIVACY_MINIMAL_DB=true`, valore predefinito) l'appuntamento compare con un codice anonimo del tipo `Cliente #XXXX` (ad esempio `Cliente #A3F9`).
-3. Apri la scheda **Slot liberi**, scegli lo stesso servizio e lo stesso giorno: lo slot appena occupato non è più disponibile.
-4. Dopo uno spostamento o un annullamento, ricontrolla Agenda e Slot liberi: l'elenco si aggiorna da solo.
+1. Apri la scheda **Agenda studio**: compare il calendario del mese, con settimana che inizia di lunedì. Usa **Mese precedente**, **Mese successivo** e **Oggi** per spostarti.
+2. Ogni giorno mostra gli appuntamenti con orario, servizio e cliente. Tocca un giorno per vedere il dettaglio e, se serve, annullare una prenotazione.
+3. Con la privacy attiva (`PRIVACY_MINIMAL_DB=true`, valore predefinito) e Calendar spento, l'appuntamento compare con un codice anonimo del tipo `Cliente #XXXX` (ad esempio `Cliente #A3F9`). Il codice è ricavato dall'hash HMAC del numero WhatsApp. Se `GOOGLE_CALENDAR_ENABLED=true`, agenda e conversazioni mostrano il nome letto al volo dall'evento Calendar. Con `PRIVACY_MINIMAL_DB=false` la dashboard mostra i nomi salvati sul server.
+4. Apri la scheda **Slot liberi**, scegli lo stesso servizio e lo stesso giorno: lo slot appena occupato non è più disponibile.
+5. Dopo uno spostamento o un annullamento, ricontrolla Agenda e Slot liberi: l'elenco si aggiorna da solo.
+
+### 3b. Gestisci i servizi
+
+1. Apri **Servizi** e aggiungi un trattamento con nome, nome breve, durata e descrizione.
+2. **Disattiva** un servizio: resta in elenco, non è più prenotabile dal bot, e puoi **Riattivarlo**.
+3. **Elimina** un servizio solo se vuoi toglierlo per sempre. La demo chiede conferma perché l'operazione è irreversibile. Se esistono appuntamenti confermati futuri, il backend risponde con un errore e il servizio resta al suo posto.
 
 ### 4. Simula una seconda cliente
 
@@ -260,7 +271,14 @@ Cosa **non** resta sul server:
 
 Il bot risponde comunque su WhatsApp usando il numero presente nella richiesta webhook corrente. Quel numero vive solo in memoria per la durata della richiesta/sessione del processo.
 
-La demo web funziona sia con privacy attiva sia con `PRIVACY_MINIMAL_DB=false`. Con privacy attiva l'agenda e le conversazioni mostrano `Cliente #XXXX`. In produzione cambia `PRIVACY_HASH_PEPPER` con un valore lungo e casuale.
+La demo web funziona sia con privacy attiva sia con `PRIVACY_MINIMAL_DB=false`.
+
+- Con `PRIVACY_MINIMAL_DB=true` e Google Calendar spento, agenda e conversazioni mostrano `Cliente #XXXX`. Il codice è ricavato dai primi caratteri dell'hash HMAC del telefono (`PRIVACY_HASH_PEPPER`): serve a riconoscere la stessa cliente senza salvare nome o numero in chiaro.
+- Con `PRIVACY_MINIMAL_DB=true` e `GOOGLE_CALENDAR_ENABLED=true`, la dashboard legge i nomi reali **al volo** da Google Calendar, usando `google_event_id` e una sola lettura degli eventi del periodo mostrato. Agenda studio e Conversazioni possono quindi mostrare il nome della cliente, mentre PostgreSQL continua a non contenere nomi o telefoni in chiaro.
+- Se Calendar è spento, non raggiungibile, oppure manca l'evento collegato, la dashboard torna al codice `Cliente #XXXX` e resta usabile.
+- Con `PRIVACY_MINIMAL_DB=false` la dashboard mostra i nomi salvati sul server, utili in debug locale.
+
+Nella vita reale dello studio userete i nomi delle clienti. I codici `Cliente #XXXX` restano il fallback della modalità privacy-first. In produzione cambia `PRIVACY_HASH_PEPPER` con un valore lungo e casuale.
 
 ## Google Calendar della riflessologa
 
@@ -269,9 +287,10 @@ Di default `GOOGLE_CALENDAR_ENABLED=false`, così la demo parte senza credenzial
 - il calcolo degli slot esclude anche gli impegni già presenti sul calendario, compresi quelli inseriti a mano;
 - alla conferma il bot crea l'evento sul calendario con nome, servizio e, se disponibile nella richiesta corrente, telefono;
 - in database resta solo `google_event_id`;
-- spostamento e annullamento da WhatsApp aggiornano o cancellano lo stesso evento.
+- spostamento e annullamento da WhatsApp aggiornano o cancellano lo stesso evento;
+- con privacy attiva, Agenda studio e Conversazioni rileggono il nome della cliente dall'evento Calendar del periodo richiesto, con una sola chiamata di intervallo e senza scrivere quel nome su PostgreSQL.
 
-I dati identificativi reali possono quindi stare sul Google Calendar personale della riflessologa, non sul database del server.
+I dati identificativi reali possono quindi stare sul Google Calendar personale della riflessologa, non sul database del server. Se Calendar non risponde, la dashboard mostra di nuovo `Cliente #XXXX`.
 
 ### Configurazione passo per passo
 
@@ -419,14 +438,15 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `GET` | `/api/conversations` | Elenco conversazioni |
 | `GET` | `/api/conversations/{phone}/messages` | Storico chat |
 | `POST` | `/api/conversations/{phone}/handover` | Pausa o riattiva il bot (`{"active": true/false}`) |
-| `GET` | `/api/appointments` | Agenda (`day`, `phone`, `status`) |
+| `GET` | `/api/appointments` | Agenda (`day`, `month=AAAA-MM`, `from_day`, `to_day`, `phone`, `status`) |
 | `POST` | `/api/appointments` | Crea appuntamento |
 | `POST` | `/api/appointments/{id}/cancel` | Annulla |
 | `POST` | `/api/appointments/{id}/reschedule` | Sposta (`start_at` in query) |
 | `GET` | `/api/slots` | Slot liberi (`service_id`, `day`) |
-| `GET` `POST` `PATCH` | `/api/services` | Elenco, creazione, aggiornamento servizi |
+| `GET` `POST` `PATCH` | `/api/services` | Elenco, creazione, aggiornamento e disattivazione servizi |
+| `DELETE` | `/api/services/{service_id}` | Eliminazione definitiva; `409` se ci sono appuntamenti confermati futuri |
 | `GET` `PUT` | `/api/working-hours` | Lettura e sostituzione orari |
-| `GET` | `/api/agenda` | Riepilogo giornaliero |
+| `GET` | `/api/agenda` | Riepilogo giornaliero (`day`) o mensile (`month=AAAA-MM`) |
 
 Esempio di verifica webhook:
 
@@ -452,7 +472,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first e Google Calendar.
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile ed eliminazione definitiva dei servizi.
 
 ## Sviluppo senza Docker
 

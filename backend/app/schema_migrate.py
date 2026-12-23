@@ -23,6 +23,8 @@ def ensure_schema(engine: Engine) -> None:
             statements.append("ALTER TABLE appointments ADD COLUMN display_code VARCHAR(32) DEFAULT ''")
         if "google_event_id" not in appointment_cols:
             statements.append("ALTER TABLE appointments ADD COLUMN google_event_id VARCHAR(128)")
+        if "service_name" not in appointment_cols:
+            statements.append("ALTER TABLE appointments ADD COLUMN service_name VARCHAR(120) DEFAULT ''")
     conversation_cols = _columns(engine, "conversations")
     if conversation_cols:
         if "phone_hash" not in conversation_cols:
@@ -44,8 +46,43 @@ def ensure_schema(engine: Engine) -> None:
             for statement in statements:
                 connection.execute(text(statement))
 
+    _relax_appointment_service_fk(engine)
+    _backfill_appointment_service_names(engine)
+
     if privacy_enabled():
         _anonymize_existing_rows(engine)
+
+
+def _relax_appointment_service_fk(engine: Engine) -> None:
+    """Rende service_id nullable e usa ON DELETE SET NULL, così un servizio eliminato non blocca lo storico."""
+    appointment_cols = _columns(engine, "appointments")
+    if not appointment_cols or "service_id" not in appointment_cols:
+        return
+    if engine.dialect.name != "postgresql":
+        return
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE appointments ALTER COLUMN service_id DROP NOT NULL"))
+        connection.execute(text("ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_service_id_fkey"))
+        connection.execute(
+            text(
+                "ALTER TABLE appointments ADD CONSTRAINT appointments_service_id_fkey "
+                "FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE SET NULL"
+            )
+        )
+
+
+def _backfill_appointment_service_names(engine: Engine) -> None:
+    appointment_cols = _columns(engine, "appointments")
+    if "service_name" not in appointment_cols:
+        return
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE appointments SET service_name = ("
+                "SELECT name FROM services WHERE services.id = appointments.service_id"
+                ") WHERE (service_name IS NULL OR service_name = '') AND service_id IS NOT NULL"
+            )
+        )
 
 
 def _anonymize_existing_rows(engine: Engine) -> None:

@@ -39,6 +39,12 @@ def _active_services(db: Session) -> list[Service]:
     return db.query(Service).filter(Service.active.is_(True)).order_by(Service.id).all()
 
 
+def _appointment_service_name(appointment: Appointment) -> str:
+    if appointment.service is not None:
+        return appointment.service.name
+    return appointment.service_name or "Trattamento"
+
+
 def _choice(text: str, interactive_id: str | None) -> str:
     if interactive_id:
         return interactive_id.strip()
@@ -143,7 +149,7 @@ def _appointment_rows(appointments: list[Appointment], prefix: str) -> list[tupl
     for item in appointments[:10]:
         local_start = ensure_aware(item.start_at)
         title = format_day_short(local_start.date())
-        description = f"{format_time(local_start)} · {item.service.name}"[:72]
+        description = f"{format_time(local_start)} · {_appointment_service_name(item)}"[:72]
         rows.append((f"{prefix}_{item.id}", title, description))
     return rows
 
@@ -277,7 +283,7 @@ def _show_appointments(
     if action == "view":
         lines = ["Ecco i tuoi prossimi appuntamenti:"]
         for item in appointments:
-            lines.append(f"• {item.service.name} — {format_datetime(item.start_at)}")
+            lines.append(f"• {_appointment_service_name(item)} — {format_datetime(item.start_at)}")
         _set_state(conversation, "idle")
         db.commit()
         return [
@@ -475,7 +481,7 @@ def _handle_booking_confirm(db, conversation, choice, text, interactive_id, now)
     return [
         text_message(
             f"Prenotazione confermata.\n"
-            f"{appointment.service.name} — {format_datetime(appointment.start_at)}\n"
+            f"{_appointment_service_name(appointment)} — {format_datetime(appointment.start_at)}\n"
             f"A presto, {greeting_name(appointment)}!"
         ),
         main_menu_message(),
@@ -503,6 +509,13 @@ def _handle_move_pick(db, conversation, choice, text, interactive_id, now):
     appointment = _appointment_from_choice(db, conversation, choice, "move")
     if appointment is None:
         return _show_appointments(db, conversation, now, action="move")
+    if appointment.service is None:
+        _set_state(conversation, "idle")
+        db.commit()
+        return [
+            text_message("Questo trattamento non è più disponibile, quindi l'appuntamento non si può spostare."),
+            main_menu_message(),
+        ]
     payload = {
         "appointment_id": appointment.id,
         "service_id": appointment.service_id,
@@ -517,7 +530,7 @@ def _handle_move_pick(db, conversation, choice, text, interactive_id, now):
         offset=0,
         now=now,
         exclude_appointment_id=appointment.id,
-        intro=f"Spostiamo {appointment.service.name} del {format_datetime(appointment.start_at)}.\nNuovo giorno?",
+        intro=f"Spostiamo {_appointment_service_name(appointment)} del {format_datetime(appointment.start_at)}.\nNuovo giorno?",
     )
     return [message]
 
@@ -528,6 +541,8 @@ def _handle_move_day(db, conversation, choice, text, interactive_id, now):
     if appointment is None:
         return _show_appointments(db, conversation, now, action="move")
     service = appointment.service
+    if service is None:
+        return _show_appointments(db, conversation, now, action="move")
     offset = int(payload.get("day_offset") or 0)
     if choice == "day_more":
         offset += PAGE_SIZE
@@ -582,6 +597,8 @@ def _handle_move_time(db, conversation, choice, text, interactive_id, now):
     if appointment is None or not day_raw:
         return _show_appointments(db, conversation, now, action="move")
     service = appointment.service
+    if service is None:
+        return _show_appointments(db, conversation, now, action="move")
     day = date.fromisoformat(day_raw)
     offset = int(payload.get("time_offset") or 0)
     if choice == "time_more":
@@ -678,7 +695,7 @@ def _handle_cancel_pick(db, conversation, choice, text, interactive_id, now):
     db.commit()
     return [
         buttons_message(
-            f"Vuoi annullare {appointment.service.name} del {format_datetime(appointment.start_at)}?",
+            f"Vuoi annullare {_appointment_service_name(appointment)} del {format_datetime(appointment.start_at)}?",
             [("confirm_yes", "Sì, annulla"), ("confirm_no", "No, torna al menu")],
         )
     ]
@@ -704,7 +721,7 @@ def _handle_cancel_confirm(db, conversation, choice, text, interactive_id, now):
     db.commit()
     return [
         text_message(
-            f"Appuntamento annullato: {appointment.service.name} del {format_datetime(appointment.start_at)}."
+            f"Appuntamento annullato: {_appointment_service_name(appointment)} del {format_datetime(appointment.start_at)}."
         ),
         main_menu_message(),
     ]

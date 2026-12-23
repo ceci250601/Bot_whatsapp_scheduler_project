@@ -1,6 +1,8 @@
+from calendar import monthrange
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import get_settings
@@ -8,6 +10,7 @@ from app.database import get_db
 from app.inbound import process_incoming, send_operator_message, set_handover
 from app.models import Appointment, Conversation, Message, Service, WorkingHour
 from app.calendar import CalendarError
+from app.calendar.names import live_name_for_appointment, live_names_by_event_id
 from app.inbound import resolve_storage_key
 from app.phones import normalize_phone
 from app.privacy import display_code_for_hash, hash_phone, privacy_enabled, storage_key
@@ -41,23 +44,65 @@ def _public_phone(item_phone: str, display_code: str) -> str:
     return item_phone
 
 
-def _appointment_out(item: Appointment) -> AppointmentOut:
+def _parse_month(value: str) -> tuple[date, date]:
+    try:
+        year_str, month_str = value.split("-", 1)
+        year = int(year_str)
+        month = int(month_str)
+        start = date(year, month, 1)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Il mese deve essere nel formato AAAA-MM") from exc
+    last_day = monthrange(year, month)[1]
+    return start, date(year, month, last_day)
+
+
+def _appointment_service_label(item: Appointment) -> tuple[str, int]:
+    if item.service is not None:
+        return item.service.name, item.service.duration_minutes
+    return item.service_name or "Servizio eliminato", 0
+
+
+def _appointment_out(item: Appointment, live_name: str = "") -> AppointmentOut:
     display = item.display_code or item.client_name
+    service_name, duration_minutes = _appointment_service_label(item)
+    if privacy_enabled():
+        client_name = live_name or display
+    else:
+        client_name = item.client_name
     return AppointmentOut(
         id=item.id,
         phone=_public_phone(item.phone, display),
-        client_name=display if privacy_enabled() else item.client_name,
+        client_name=client_name,
         display_code=display,
         lookup_id=item.phone,
         google_event_id=item.google_event_id,
         service_id=item.service_id,
-        service_name=item.service.name,
-        duration_minutes=item.service.duration_minutes,
+        service_name=service_name,
+        duration_minutes=duration_minutes,
         start_at=ensure_aware(item.start_at),
         end_at=ensure_aware(item.end_at),
         status=item.status,
         notes="" if privacy_enabled() else item.notes,
     )
+
+
+def _range_bounds(
+    *,
+    day: date | None,
+    from_day: date | None,
+    to_day: date | None,
+    month: str | None,
+) -> tuple[datetime | None, datetime | None]:
+    if month:
+        from_day, to_day = _parse_month(month)
+    elif day:
+        from_day = day
+        to_day = day
+    start = combine_local(from_day, datetime.min.time()) if from_day else None
+    end = combine_local(to_day, datetime.min.time()) + timedelta(days=1) if to_day else None
+    if start and end and end <= start:
+        raise HTTPException(status_code=400, detail="L'intervallo di date non è valido")
+    return start, end
 
 
 @router.get("/settings", response_model=SettingsOut)
@@ -76,7 +121,6 @@ def read_settings() -> SettingsOut:
 
 @router.get("/services", response_model=list[ServiceOut])
 def list_services(db: Session = Depends(get_db)) -> list[Service]:
-    seed_if_empty(db)
     return db.query(Service).order_by(Service.id).all()
 
 
@@ -99,6 +143,52 @@ def update_service(service_id: int, payload: ServiceIn, db: Session = Depends(ge
     db.commit()
     db.refresh(service)
     return service
+
+
+@router.delete("/services/{service_id}", status_code=204)
+def delete_service(service_id: int, db: Session = Depends(get_db)) -> Response:
+    service = db.get(Service, service_id)
+    if service is None:
+        raise HTTPException(status_code=404, detail="Servizio non trovato")
+
+    now = now_local()
+    future_confirmed = (
+        db.query(Appointment)
+        .filter(
+            Appointment.service_id == service.id,
+            Appointment.status == "confirmed",
+            Appointment.start_at >= now,
+        )
+        .count()
+    )
+    if future_confirmed:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Impossibile eliminare il servizio: ci sono appuntamenti confermati futuri. "
+                "Annullali oppure disattiva il servizio. L'eliminazione è definitiva."
+            ),
+        )
+
+    linked = db.query(Appointment).filter(Appointment.service_id == service.id).all()
+    for appointment in linked:
+        if not appointment.service_name:
+            appointment.service_name = service.name
+        appointment.service_id = None
+
+    try:
+        db.delete(service)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Impossibile eliminare il servizio perché è ancora collegato ad appuntamenti. "
+                "Disattivalo oppure annulla gli appuntamenti futuri."
+            ),
+        ) from exc
+    return Response(status_code=204)
 
 
 @router.get("/working-hours", response_model=list[WorkingHourOut])
@@ -145,6 +235,9 @@ def list_appointments(
     phone: str | None = None,
     status: str | None = Query(default="confirmed"),
     day: date | None = None,
+    from_day: date | None = None,
+    to_day: date | None = None,
+    month: str | None = Query(default=None, description="Mese nel formato AAAA-MM"),
     db: Session = Depends(get_db),
 ) -> list[AppointmentOut]:
     query = db.query(Appointment).options(joinedload(Appointment.service))
@@ -152,12 +245,14 @@ def list_appointments(
         query = query.filter(Appointment.phone == storage_key(phone))
     if status:
         query = query.filter(Appointment.status == status)
-    if day:
-        start = combine_local(day, datetime.min.time())
-        end = start + timedelta(days=1)
-        query = query.filter(Appointment.start_at >= start, Appointment.start_at < end)
+    start, end = _range_bounds(day=day, from_day=from_day, to_day=to_day, month=month)
+    if start:
+        query = query.filter(Appointment.start_at >= start)
+    if end:
+        query = query.filter(Appointment.start_at < end)
     rows = query.order_by(Appointment.start_at).all()
-    return [_appointment_out(item) for item in rows]
+    live_names = live_names_by_event_id(rows, range_start=start, range_end=end)
+    return [_appointment_out(item, live_name_for_appointment(item, live_names)) for item in rows]
 
 
 @router.post("/appointments", response_model=AppointmentOut)
@@ -175,7 +270,8 @@ def create_appointment_api(payload: AppointmentCreate, db: Session = Depends(get
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     db.refresh(appointment)
     appointment = db.query(Appointment).options(joinedload(Appointment.service)).filter_by(id=appointment.id).one()
-    return _appointment_out(appointment)
+    live_names = live_names_by_event_id([appointment])
+    return _appointment_out(appointment, live_name_for_appointment(appointment, live_names))
 
 
 @router.post("/appointments/{appointment_id}/cancel", response_model=AppointmentOut)
@@ -185,7 +281,8 @@ def cancel_appointment_api(appointment_id: int, db: Session = Depends(get_db)) -
     except BookingError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     appointment = db.query(Appointment).options(joinedload(Appointment.service)).filter_by(id=appointment_id).one()
-    return _appointment_out(appointment)
+    live_names = live_names_by_event_id([appointment])
+    return _appointment_out(appointment, live_name_for_appointment(appointment, live_names))
 
 
 @router.post("/appointments/{appointment_id}/reschedule", response_model=AppointmentOut)
@@ -199,12 +296,28 @@ def reschedule_appointment_api(
     except BookingError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     appointment = db.query(Appointment).options(joinedload(Appointment.service)).filter_by(id=appointment_id).one()
-    return _appointment_out(appointment)
+    live_names = live_names_by_event_id([appointment])
+    return _appointment_out(appointment, live_name_for_appointment(appointment, live_names))
 
 
 @router.get("/conversations", response_model=list[ConversationOut])
 def list_conversations(db: Session = Depends(get_db)) -> list[ConversationOut]:
     conversations = db.query(Conversation).order_by(Conversation.updated_at.desc()).all()
+    phones = [item.phone for item in conversations]
+    linked = []
+    if phones:
+        linked = (
+            db.query(Appointment)
+            .filter(Appointment.phone.in_(phones), Appointment.google_event_id.isnot(None))
+            .order_by(Appointment.start_at.desc())
+            .all()
+        )
+    live_names = live_names_by_event_id(linked)
+    names_by_phone: dict[str, str] = {}
+    for appointment in linked:
+        live = live_name_for_appointment(appointment, live_names)
+        if live and appointment.phone not in names_by_phone:
+            names_by_phone[appointment.phone] = live
     result = []
     for item in conversations:
         last = (
@@ -213,13 +326,20 @@ def list_conversations(db: Session = Depends(get_db)) -> list[ConversationOut]:
             .order_by(Message.created_at.desc())
             .first()
         )
+        live_name = names_by_phone.get(item.phone, "")
+        if privacy_enabled():
+            client_name = live_name or item.display_code
+            profile_name = live_name
+        else:
+            client_name = item.client_name or item.profile_name
+            profile_name = item.profile_name
         result.append(
             ConversationOut(
                 phone=_public_phone(item.phone, item.display_code),
                 lookup_id=item.phone,
                 display_code=item.display_code,
-                profile_name="" if privacy_enabled() else item.profile_name,
-                client_name=item.display_code if privacy_enabled() else item.client_name,
+                profile_name=profile_name,
+                client_name=client_name,
                 state=item.state,
                 handover_active=item.handover_active,
                 updated_at=item.updated_at,
@@ -258,7 +378,11 @@ def toggle_handover(phone: str, payload: HandoverIn, db: Session = Depends(get_d
         lookup_id=conversation.phone,
         display_code=conversation.display_code,
         profile_name="" if privacy_enabled() else conversation.profile_name,
-        client_name=conversation.display_code if privacy_enabled() else conversation.client_name,
+        client_name=(
+            conversation.display_code
+            if privacy_enabled()
+            else (conversation.client_name or conversation.profile_name)
+        ),
         state=conversation.state,
         handover_active=conversation.handover_active,
         updated_at=conversation.updated_at,
@@ -319,11 +443,22 @@ def demo_operator(phone: str, payload: OperatorMessageIn, db: Session = Depends(
 
 
 @router.get("/agenda")
-def agenda_snapshot(day: date | None = None, db: Session = Depends(get_db)) -> dict:
+def agenda_snapshot(
+    day: date | None = None,
+    month: str | None = Query(default=None, description="Mese nel formato AAAA-MM"),
+    db: Session = Depends(get_db),
+) -> dict:
     seed_if_empty(db)
-    day = day or now_local().date()
-    start = combine_local(day, datetime.min.time())
-    end = start + timedelta(days=1)
+    if month:
+        from_day, to_day = _parse_month(month)
+        start = combine_local(from_day, datetime.min.time())
+        end = combine_local(to_day, datetime.min.time()) + timedelta(days=1)
+        period = {"month": month, "from_day": from_day.isoformat(), "to_day": to_day.isoformat()}
+    else:
+        day = day or now_local().date()
+        start = combine_local(day, datetime.min.time())
+        end = start + timedelta(days=1)
+        period = {"day": day.isoformat()}
     appointments = (
         db.query(Appointment)
         .options(joinedload(Appointment.service))
@@ -331,12 +466,16 @@ def agenda_snapshot(day: date | None = None, db: Session = Depends(get_db)) -> d
         .order_by(Appointment.start_at)
         .all()
     )
+    live_names = live_names_by_event_id(appointments, range_start=start, range_end=end)
     services = db.query(Service).order_by(Service.id).all()
     hours = db.query(WorkingHour).order_by(WorkingHour.weekday, WorkingHour.start_time).all()
     return {
-        "day": day.isoformat(),
+        **period,
         "timezone": str(tz()),
-        "appointments": [_appointment_out(item).model_dump(mode="json") for item in appointments],
+        "appointments": [
+            _appointment_out(item, live_name_for_appointment(item, live_names)).model_dump(mode="json")
+            for item in appointments
+        ],
         "services": [ServiceOut.model_validate(item).model_dump() for item in services],
         "working_hours": [
             {

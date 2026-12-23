@@ -9,6 +9,9 @@ def test_demo_inbound_and_history(client):
     assert listed.status_code == 200
     phones = [item["phone"] for item in listed.json()]
     assert "393331234567" in phones
+    match = next(item for item in listed.json() if item["phone"] == "393331234567")
+    assert match["client_name"] == "Demo"
+    assert match["profile_name"] == "Demo"
 
 
 def test_services_and_slots_endpoints(client):
@@ -17,6 +20,35 @@ def test_services_and_slots_endpoints(client):
     slots = client.get("/api/slots", params={"service_id": services[0]["id"], "day": "2026-12-24"})
     assert slots.status_code == 200
     assert isinstance(slots.json(), list)
+
+
+def test_create_deactivate_and_reactivate_service(client):
+    created = client.post(
+        "/api/services",
+        json={
+            "name": "Massaggio craniale",
+            "short_name": "Craniale",
+            "duration_minutes": 30,
+            "description": "Trattamento breve.",
+            "active": True,
+        },
+    )
+    assert created.status_code == 200
+    service = created.json()
+    deactivated = client.patch(
+        f"/api/services/{service['id']}",
+        json={**service, "active": False},
+    )
+    assert deactivated.status_code == 200
+    assert deactivated.json()["active"] is False
+    listed = client.get("/api/services").json()
+    stored = next(item for item in listed if item["id"] == service["id"])
+    assert stored["active"] is False
+    reactivated = client.patch(
+        f"/api/services/{service['id']}",
+        json={**stored, "active": True},
+    )
+    assert reactivated.json()["active"] is True
 
 
 def test_handover_toggle_endpoint(client):
