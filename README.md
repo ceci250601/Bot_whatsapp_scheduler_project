@@ -105,7 +105,7 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 
 1. Apri la scheda **Agenda studio**: compare il calendario del mese, con settimana che inizia di lunedì. Usa **Mese precedente**, **Mese successivo** e **Oggi** per spostarti.
 2. Ogni giorno mostra gli appuntamenti con orario, servizio e cliente. Tocca un giorno per vedere il dettaglio e, se serve, annullare una prenotazione.
-3. Con la privacy attiva (`PRIVACY_MINIMAL_DB=true`, valore predefinito) l'appuntamento compare con un codice anonimo del tipo `Cliente #XXXX` (ad esempio `Cliente #A3F9`). Il codice è ricavato dall'hash HMAC del numero WhatsApp. Con `PRIVACY_MINIMAL_DB=false` la dashboard mostra i nomi reali.
+3. Con la privacy attiva (`PRIVACY_MINIMAL_DB=true`, valore predefinito) e Calendar spento, l'appuntamento compare con un codice anonimo del tipo `Cliente #XXXX` (ad esempio `Cliente #A3F9`). Il codice è ricavato dall'hash HMAC del numero WhatsApp. Se `GOOGLE_CALENDAR_ENABLED=true`, agenda e conversazioni mostrano il nome letto al volo dall'evento Calendar. Con `PRIVACY_MINIMAL_DB=false` la dashboard mostra i nomi salvati sul server.
 4. Apri la scheda **Slot liberi**, scegli lo stesso servizio e lo stesso giorno: lo slot appena occupato non è più disponibile.
 5. Dopo uno spostamento o un annullamento, ricontrolla Agenda e Slot liberi: l'elenco si aggiorna da solo.
 
@@ -273,10 +273,12 @@ Il bot risponde comunque su WhatsApp usando il numero presente nella richiesta w
 
 La demo web funziona sia con privacy attiva sia con `PRIVACY_MINIMAL_DB=false`.
 
-- Con `PRIVACY_MINIMAL_DB=true` agenda e conversazioni mostrano `Cliente #XXXX`. Il codice è ricavato dai primi caratteri dell'hash HMAC del telefono (`PRIVACY_HASH_PEPPER`): serve a riconoscere la stessa cliente senza salvare nome o numero in chiaro.
-- Con `PRIVACY_MINIMAL_DB=false` la dashboard mostra i nomi reali delle clienti, utili in studio quando i dati possono restare sul server.
+- Con `PRIVACY_MINIMAL_DB=true` e Google Calendar spento, agenda e conversazioni mostrano `Cliente #XXXX`. Il codice è ricavato dai primi caratteri dell'hash HMAC del telefono (`PRIVACY_HASH_PEPPER`): serve a riconoscere la stessa cliente senza salvare nome o numero in chiaro.
+- Con `PRIVACY_MINIMAL_DB=true` e `GOOGLE_CALENDAR_ENABLED=true`, la dashboard legge i nomi reali **al volo** da Google Calendar, usando `google_event_id` e una sola lettura degli eventi del periodo mostrato. Agenda studio e Conversazioni possono quindi mostrare il nome della cliente, mentre PostgreSQL continua a non contenere nomi o telefoni in chiaro.
+- Se Calendar è spento, non raggiungibile, oppure manca l'evento collegato, la dashboard torna al codice `Cliente #XXXX` e resta usabile.
+- Con `PRIVACY_MINIMAL_DB=false` la dashboard mostra i nomi salvati sul server, utili in debug locale.
 
-Nella vita reale dello studio userete i nomi delle clienti; i codici `Cliente #XXXX` compaiono solo quando la modalità privacy-first è attiva. In produzione cambia `PRIVACY_HASH_PEPPER` con un valore lungo e casuale.
+Nella vita reale dello studio userete i nomi delle clienti. I codici `Cliente #XXXX` restano il fallback della modalità privacy-first. In produzione cambia `PRIVACY_HASH_PEPPER` con un valore lungo e casuale.
 
 ## Google Calendar della riflessologa
 
@@ -285,9 +287,10 @@ Di default `GOOGLE_CALENDAR_ENABLED=false`, così la demo parte senza credenzial
 - il calcolo degli slot esclude anche gli impegni già presenti sul calendario, compresi quelli inseriti a mano;
 - alla conferma il bot crea l'evento sul calendario con nome, servizio e, se disponibile nella richiesta corrente, telefono;
 - in database resta solo `google_event_id`;
-- spostamento e annullamento da WhatsApp aggiornano o cancellano lo stesso evento.
+- spostamento e annullamento da WhatsApp aggiornano o cancellano lo stesso evento;
+- con privacy attiva, Agenda studio e Conversazioni rileggono il nome della cliente dall'evento Calendar del periodo richiesto, con una sola chiamata di intervallo e senza scrivere quel nome su PostgreSQL.
 
-I dati identificativi reali possono quindi stare sul Google Calendar personale della riflessologa, non sul database del server.
+I dati identificativi reali possono quindi stare sul Google Calendar personale della riflessologa, non sul database del server. Se Calendar non risponde, la dashboard mostra di nuovo `Cliente #XXXX`.
 
 ### Configurazione passo per passo
 
@@ -469,7 +472,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar, agenda mensile ed eliminazione definitiva dei servizi.
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile ed eliminazione definitiva dei servizi.
 
 ## Sviluppo senza Docker
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx
 
-from app.calendar.types import BusyInterval, CalendarError
+from app.calendar.types import BusyInterval, CalendarError, CalendarEvent
 from app.config import Settings
 from app.timeutils import ensure_aware
 
@@ -74,34 +74,47 @@ class GoogleCalendarClient:
             return {}
         return response.json()
 
-    def busy_intervals(self, start: datetime, end: datetime) -> list[BusyInterval]:
-        data = self._request(
-            "GET",
-            "/calendars/{calendarId}/events",
-            params={
+    def list_events(self, start: datetime, end: datetime) -> list[CalendarEvent]:
+        events: list[CalendarEvent] = []
+        page_token: str | None = None
+        while True:
+            params = {
                 "timeMin": ensure_aware(start).isoformat(),
                 "timeMax": ensure_aware(end).isoformat(),
                 "singleEvents": "true",
                 "orderBy": "startTime",
                 "timeZone": self.settings.timezone,
-            },
-        )
-        busy = []
-        for item in data.get("items") or []:
-            if item.get("status") == "cancelled":
-                continue
-            start_raw = (item.get("start") or {}).get("dateTime") or (item.get("start") or {}).get("date")
-            end_raw = (item.get("end") or {}).get("dateTime") or (item.get("end") or {}).get("date")
-            if not start_raw or not end_raw:
-                continue
-            busy.append(
-                BusyInterval(
-                    start=ensure_aware(datetime.fromisoformat(start_raw.replace("Z", "+00:00"))),
-                    end=ensure_aware(datetime.fromisoformat(end_raw.replace("Z", "+00:00"))),
-                    event_id=item.get("id") or "",
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            data = self._request("GET", "/calendars/{calendarId}/events", params=params)
+            for item in data.get("items") or []:
+                if item.get("status") == "cancelled":
+                    continue
+                start_raw = (item.get("start") or {}).get("dateTime") or (item.get("start") or {}).get("date")
+                end_raw = (item.get("end") or {}).get("dateTime") or (item.get("end") or {}).get("date")
+                if not start_raw or not end_raw:
+                    continue
+                events.append(
+                    CalendarEvent(
+                        event_id=item.get("id") or "",
+                        summary=str(item.get("summary") or ""),
+                        description=str(item.get("description") or ""),
+                        start=ensure_aware(datetime.fromisoformat(start_raw.replace("Z", "+00:00"))),
+                        end=ensure_aware(datetime.fromisoformat(end_raw.replace("Z", "+00:00"))),
+                        status=str(item.get("status") or "confirmed"),
+                    )
                 )
-            )
-        return busy
+            page_token = data.get("nextPageToken")
+            if not page_token:
+                break
+        return events
+
+    def busy_intervals(self, start: datetime, end: datetime) -> list[BusyInterval]:
+        return [
+            BusyInterval(start=item.start, end=item.end, event_id=item.event_id)
+            for item in self.list_events(start, end)
+        ]
 
     def create_event(self, *, summary: str, description: str, start: datetime, end: datetime) -> str:
         body = {

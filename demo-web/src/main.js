@@ -114,10 +114,13 @@ function clientLabel(item) {
 }
 
 function privacyHint() {
-  if (state.settings?.privacy_minimal_db) {
-    return "Privacy attiva: in agenda e conversazioni compare il codice Cliente #XXXX, generato dal numero. Nella vita reale, con PRIVACY_MINIMAL_DB=false, si vedono i nomi delle clienti.";
+  if (state.settings?.privacy_minimal_db && state.settings?.google_calendar_enabled) {
+    return "Privacy attiva: i nomi in chiaro restano solo su Google Calendar e vengono letti al volo per agenda e conversazioni. Se il calendario non risponde, compare il codice Cliente #XXXX.";
   }
-  return "Privacy disattivata: agenda e conversazioni mostrano i nomi reali delle clienti.";
+  if (state.settings?.privacy_minimal_db) {
+    return "Privacy attiva: in agenda e conversazioni compare il codice Cliente #XXXX, generato dal numero. Con Google Calendar attivo i nomi reali si possono leggere al volo dal calendario, senza salvarli sul database.";
+  }
+  return "Privacy disattivata: agenda e conversazioni mostrano i nomi salvati sul server.";
 }
 
 function shiftMonth(month, delta) {

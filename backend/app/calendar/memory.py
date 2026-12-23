@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from app.calendar.types import BusyInterval, CalendarError
+from app.calendar.types import BusyInterval, CalendarError, CalendarEvent
 from app.timeutils import ensure_aware
 
 
@@ -17,19 +17,35 @@ class MemoryCalendarClient:
             self.fail_next = False
             raise CalendarError("Google Calendar non raggiungibile (mock).")
 
-    def busy_intervals(self, start: datetime, end: datetime) -> list[BusyInterval]:
+    def list_events(self, start: datetime, end: datetime) -> list[CalendarEvent]:
         self._maybe_fail()
         start = ensure_aware(start)
         end = ensure_aware(end)
-        busy: list[BusyInterval] = []
+        found: list[CalendarEvent] = []
         for event_id, event in self.events.items():
             if event.get("status") == "cancelled":
                 continue
             ev_start = ensure_aware(event["start"])
             ev_end = ensure_aware(event["end"])
             if ev_start < end and start < ev_end:
-                busy.append(BusyInterval(start=ev_start, end=ev_end, event_id=event_id))
-        return busy
+                found.append(
+                    CalendarEvent(
+                        event_id=event_id,
+                        summary=str(event.get("summary") or ""),
+                        description=str(event.get("description") or ""),
+                        start=ev_start,
+                        end=ev_end,
+                        status=str(event.get("status") or "confirmed"),
+                    )
+                )
+        found.sort(key=lambda item: item.start)
+        return found
+
+    def busy_intervals(self, start: datetime, end: datetime) -> list[BusyInterval]:
+        return [
+            BusyInterval(start=item.start, end=item.end, event_id=item.event_id)
+            for item in self.list_events(start, end)
+        ]
 
     def create_event(
         self,

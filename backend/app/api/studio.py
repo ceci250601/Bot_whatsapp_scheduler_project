@@ -10,6 +10,7 @@ from app.database import get_db
 from app.inbound import process_incoming, send_operator_message, set_handover
 from app.models import Appointment, Conversation, Message, Service, WorkingHour
 from app.calendar import CalendarError
+from app.calendar.names import live_name_for_appointment, live_names_by_event_id
 from app.inbound import resolve_storage_key
 from app.phones import normalize_phone
 from app.privacy import display_code_for_hash, hash_phone, privacy_enabled, storage_key
@@ -61,13 +62,17 @@ def _appointment_service_label(item: Appointment) -> tuple[str, int]:
     return item.service_name or "Servizio eliminato", 0
 
 
-def _appointment_out(item: Appointment) -> AppointmentOut:
+def _appointment_out(item: Appointment, live_name: str = "") -> AppointmentOut:
     display = item.display_code or item.client_name
     service_name, duration_minutes = _appointment_service_label(item)
+    if privacy_enabled():
+        client_name = live_name or display
+    else:
+        client_name = item.client_name
     return AppointmentOut(
         id=item.id,
         phone=_public_phone(item.phone, display),
-        client_name=display if privacy_enabled() else item.client_name,
+        client_name=client_name,
         display_code=display,
         lookup_id=item.phone,
         google_event_id=item.google_event_id,
@@ -246,7 +251,8 @@ def list_appointments(
     if end:
         query = query.filter(Appointment.start_at < end)
     rows = query.order_by(Appointment.start_at).all()
-    return [_appointment_out(item) for item in rows]
+    live_names = live_names_by_event_id(rows, range_start=start, range_end=end)
+    return [_appointment_out(item, live_name_for_appointment(item, live_names)) for item in rows]
 
 
 @router.post("/appointments", response_model=AppointmentOut)
@@ -264,7 +270,8 @@ def create_appointment_api(payload: AppointmentCreate, db: Session = Depends(get
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     db.refresh(appointment)
     appointment = db.query(Appointment).options(joinedload(Appointment.service)).filter_by(id=appointment.id).one()
-    return _appointment_out(appointment)
+    live_names = live_names_by_event_id([appointment])
+    return _appointment_out(appointment, live_name_for_appointment(appointment, live_names))
 
 
 @router.post("/appointments/{appointment_id}/cancel", response_model=AppointmentOut)
@@ -274,7 +281,8 @@ def cancel_appointment_api(appointment_id: int, db: Session = Depends(get_db)) -
     except BookingError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     appointment = db.query(Appointment).options(joinedload(Appointment.service)).filter_by(id=appointment_id).one()
-    return _appointment_out(appointment)
+    live_names = live_names_by_event_id([appointment])
+    return _appointment_out(appointment, live_name_for_appointment(appointment, live_names))
 
 
 @router.post("/appointments/{appointment_id}/reschedule", response_model=AppointmentOut)
@@ -288,12 +296,28 @@ def reschedule_appointment_api(
     except BookingError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     appointment = db.query(Appointment).options(joinedload(Appointment.service)).filter_by(id=appointment_id).one()
-    return _appointment_out(appointment)
+    live_names = live_names_by_event_id([appointment])
+    return _appointment_out(appointment, live_name_for_appointment(appointment, live_names))
 
 
 @router.get("/conversations", response_model=list[ConversationOut])
 def list_conversations(db: Session = Depends(get_db)) -> list[ConversationOut]:
     conversations = db.query(Conversation).order_by(Conversation.updated_at.desc()).all()
+    phones = [item.phone for item in conversations]
+    linked = []
+    if phones:
+        linked = (
+            db.query(Appointment)
+            .filter(Appointment.phone.in_(phones), Appointment.google_event_id.isnot(None))
+            .order_by(Appointment.start_at.desc())
+            .all()
+        )
+    live_names = live_names_by_event_id(linked)
+    names_by_phone: dict[str, str] = {}
+    for appointment in linked:
+        live = live_name_for_appointment(appointment, live_names)
+        if live and appointment.phone not in names_by_phone:
+            names_by_phone[appointment.phone] = live
     result = []
     for item in conversations:
         last = (
@@ -302,13 +326,20 @@ def list_conversations(db: Session = Depends(get_db)) -> list[ConversationOut]:
             .order_by(Message.created_at.desc())
             .first()
         )
+        live_name = names_by_phone.get(item.phone, "")
+        if privacy_enabled():
+            client_name = live_name or item.display_code
+            profile_name = live_name
+        else:
+            client_name = item.client_name
+            profile_name = item.profile_name
         result.append(
             ConversationOut(
                 phone=_public_phone(item.phone, item.display_code),
                 lookup_id=item.phone,
                 display_code=item.display_code,
-                profile_name="" if privacy_enabled() else item.profile_name,
-                client_name=item.display_code if privacy_enabled() else item.client_name,
+                profile_name=profile_name,
+                client_name=client_name,
                 state=item.state,
                 handover_active=item.handover_active,
                 updated_at=item.updated_at,
@@ -431,12 +462,16 @@ def agenda_snapshot(
         .order_by(Appointment.start_at)
         .all()
     )
+    live_names = live_names_by_event_id(appointments, range_start=start, range_end=end)
     services = db.query(Service).order_by(Service.id).all()
     hours = db.query(WorkingHour).order_by(WorkingHour.weekday, WorkingHour.start_time).all()
     return {
         **period,
         "timezone": str(tz()),
-        "appointments": [_appointment_out(item).model_dump(mode="json") for item in appointments],
+        "appointments": [
+            _appointment_out(item, live_name_for_appointment(item, live_names)).model_dump(mode="json")
+            for item in appointments
+        ],
         "services": [ServiceOut.model_validate(item).model_dump() for item in services],
         "working_hours": [
             {

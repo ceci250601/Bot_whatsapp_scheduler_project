@@ -13,3 +13,13 @@ class BusyInterval:
     start: datetime
     end: datetime
     event_id: str = ""
+
+
+@dataclass
+class CalendarEvent:
+    event_id: str
+    summary: str
+    description: str
+    start: datetime
+    end: datetime
+    status: str = "confirmed"
