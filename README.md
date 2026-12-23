@@ -1,2 +1,398 @@
-# Bot_whatsapp_scheduler_project
-Bot WhatsApp (Meta Cloud API) per la gestione e prenotazione appuntamenti per uno studio di riflessologia, con demo interattiva e setup Docker.
+# Bot WhatsApp per lo studio di riflessologia
+
+Prima versione (v1) del bot di prenotazione appuntamenti per lo studio di riflessologia. Il progetto accompagna il passaggio dall'app WhatsApp Business standalone alla **WhatsApp Business Platform di Meta (Cloud API)** in configurazione **multi-utente**: la titolare e le collaboratrici possono continuare a rispondere dalle interfacce Meta, mentre il bot gestisce in automatico prenotazioni, spostamenti e cancellazioni.
+
+Sono disponibili tre modalità:
+
+- `demo`: simulatore web, nessuna credenziale;
+- `twilio_sandbox`: test dal **telefono WhatsApp personale** con la Sandbox gratuita di Twilio, senza Business Portfolio Meta;
+- `cloud_api`: produzione sul numero dello studio tramite Meta Cloud API.
+
+Il repository include:
+
+- un **backend** FastAPI con webhook Meta, webhook Twilio, motore di disponibilità e flusso conversazionale in italiano (`Europe/Rome`);
+- una **demo web** con simulatore chat in stile WhatsApp e agenda dello studio;
+- **PostgreSQL** e avvio completo con Docker Compose.
+
+## Come si inserisce nel setup multi-utente Meta
+
+Con la Cloud API il numero dello studio non vive più solo sul telefono. I messaggi arrivano al webhook di questo backend; le risposte automatiche partono verso `graph.facebook.com`. Quando una cliente chiede **«Parla con l'operatrice»**, il bot mette in pausa quella conversazione: da quel momento la riflessologa (o un'altra utente aggiunta all'account WhatsApp Business) risponde a mano da Meta Business Suite / WhatsApp Manager. Dalla dashboard si può **riattivare il bot**.
+
+Flusso:
+
+1. La cliente scrive al numero dello studio.
+2. Meta inoltra il messaggio a `POST /webhook`.
+3. Il bot propone menu, servizi, giorni e orari liberi.
+4. L'appuntamento viene salvato e lo slot non è più prenotabile da altre clienti.
+5. Se serve un intervento umano, il bot si ferma su quel numero finché non viene riattivato.
+
+## Architettura e cartelle
+
+```
+.
+├── docker-compose.yml      # Avvia database, backend e demo web
+├── .env.example            # Tutte le variabili d'ambiente
+├── backend/                # API, webhook, motore di prenotazione
+│   ├── Dockerfile
+│   ├── app/
+│   ├── migrations/         # Schema SQL documentato
+│   └── tests/
+└── demo-web/               # Simulatore WhatsApp + agenda
+    └── Dockerfile
+```
+
+| Servizio | Ruolo | Porta predefinita |
+| --- | --- | --- |
+| `demo-web` | Interfaccia italiana per test e agenda | [http://localhost:8080](http://localhost:8080) |
+| `backend` | Webhook, API REST, logica bot | [http://localhost:8001](http://localhost:8001) |
+| `db` | PostgreSQL | `localhost:5432` |
+
+Il frontend Nginx inoltra `/api`, `/webhook`, `/webhook/twilio` e `/health` al backend.
+
+## Avvio rapido con Docker
+
+Requisiti: Docker e Docker Compose.
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+Poi apri [http://localhost:8080](http://localhost:8080).
+
+Nella demo:
+
+1. Scegli un numero cliente simulato (oppure inseriscine uno).
+2. Scrivi `ciao` oppure tocca **Menu**.
+3. Prova **Prenota appuntamento**: servizio → giorno → orario → nome → conferma.
+4. Controlla l'**Agenda studio**: l'appuntamento compare e lo slot sparisce dagli orari liberi.
+5. Prova **I miei appuntamenti**, **Sposta**, **Annulla**.
+6. Tocca **Parla con l'operatrice**: il bot smette di rispondere. Dalla scheda Conversazioni puoi scrivere come operatrice e poi **Riprendi bot**.
+
+Per fermare lo stack: `docker compose down`. I dati restano nel volume `postgres_data`.
+
+### Servizi e orari predefiniti
+
+All'avvio, se il database è vuoto, vengono creati:
+
+- Riflessologia plantare, 50 minuti
+- Riflessologia facciale, 40 minuti
+- Prima seduta + consulenza, 60 minuti
+
+Orari iniziali: lunedì–venerdì 09:00–13:00 e 14:30–19:00, sabato 09:00–13:00, domenica chiuso. Si possono modificare dalla demo (schede Servizi e Orari).
+
+Il motore calcola gli slot in base a durata del trattamento, fasce di apertura, preavviso minimo e appuntamenti già confermati. Due clienti non possono occupare lo stesso intervallo.
+
+## Test dal telefono con Twilio WhatsApp Sandbox
+
+Questa modalità serve a provare il bot dal **tuo WhatsApp reale** senza creare un Business Portfolio Meta e senza migrare il numero dello studio. La Sandbox Twilio è gratuita per i test, usa un numero condiviso (`+1 415 523 8886`) e **non** supporta i pulsanti/liste native di Meta: il bot risponde quindi con **opzioni numerate**. Rispondi con `1`, `2`, `3`…
+
+### 1. Crea l'account Twilio e attiva la Sandbox
+
+1. Registrati su [https://www.twilio.com/try-twilio](https://www.twilio.com/try-twilio) (account trial gratuito).
+2. Apri la **legacy Console** e vai alla pagina WhatsApp Sandbox, ad esempio [https://console.twilio.com/us1/develop/sms/try-it-out/whatsapp-learn](https://console.twilio.com/us1/develop/sms/try-it-out/whatsapp-learn).
+3. Accetta i termini e annota:
+   - il numero Sandbox `+1 415 523 8886`;
+   - il codice di join, del tipo `join <due-parole>`;
+   - **Account SID** e **Auth Token** (Account Info).
+
+### 2. Collega il tuo telefono
+
+Dal WhatsApp personale invia al numero `+1 415 523 8886` il messaggio:
+
+```text
+join <il-tuo-codice>
+```
+
+Attendi la conferma di Twilio. La sessione Sandbox scade dopo alcuni giorni: in quel caso rimanda il codice `join`.
+
+### 3. Esponi il backend Docker su HTTPS
+
+Twilio deve raggiungere il PC in cui gira Docker. Con lo stack già avviato (`docker compose up --build`):
+
+**ngrok**
+
+```bash
+ngrok http 8001
+```
+
+**Cloudflare Tunnel**
+
+```bash
+cloudflared tunnel --url http://localhost:8001
+```
+
+Copia l'URL HTTPS generato, ad esempio `https://abcd1234.ngrok-free.app`.
+
+In alternativa puoi puntare il tunnel alla porta `8080` della demo web: Nginx inoltra comunque `/webhook/twilio` al backend.
+
+### 4. Imposta il webhook della Sandbox
+
+1. Nella Sandbox Twilio apri **Sandbox settings**.
+2. In **When a message comes in** inserisci:
+
+```text
+https://TUO-SOTTODOMINIO/webhook/twilio
+```
+
+3. Metodo: `POST`.
+4. Salva.
+
+### 5. Attiva la modalità nel progetto
+
+In `.env`:
+
+```bash
+WHATSAPP_MODE=twilio_sandbox
+TWILIO_ACCOUNT_SID=ACxxxxxxxx
+TWILIO_AUTH_TOKEN=il-tuo-auth-token
+TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
+TWILIO_WEBHOOK_URL=https://TUO-SOTTODOMINIO/webhook/twilio
+```
+
+`TWILIO_AUTH_TOKEN` abilita anche la verifica della firma `X-Twilio-Signature`. `TWILIO_WEBHOOK_URL` deve coincidere **esattamente** con l'URL salvato nella Sandbox, altrimenti la verifica fallisce dietro tunnel o reverse proxy.
+
+Riavvia:
+
+```bash
+docker compose up --build
+```
+
+Poi dal telefono scrivi `ciao` al numero Sandbox. Il bot risponde con il menu numerato. Per prenotare: `1`, poi il numero del servizio, del giorno e dell'orario, quindi nome e conferma.
+
+L'agenda su [http://localhost:8080](http://localhost:8080) mostra le stesse conversazioni e gli appuntamenti creati dal telefono. Se chiedi l'operatrice, il bot si mette in pausa; dalla dashboard puoi rispondere e poi riattivarlo. I messaggi asincroni (risposta operatrice, ripresa bot) partono tramite API REST Twilio se SID e token sono configurati.
+
+La Sandbox è solo per i test: per il numero definitivo dello studio usa `cloud_api`.
+
+## Modalità privacy-first
+
+`PRIVACY_MINIMAL_DB=true` è il default. In questa modalità il server **non** salva numeri di telefono né nomi in chiaro su PostgreSQL e non li scrive nei log.
+
+Cosa resta sul server:
+
+- `phone_hash`: HMAC-SHA256 del numero normalizzato, calcolato con `PRIVACY_HASH_PEPPER`
+- un codice breve per la dashboard, ad esempio `Cliente #A3F9`
+- data/ora, servizio, stato e `google_event_id` dell'appuntamento
+- stato minimo della conversazione (passo del flusso, scelte numerate, handover), senza testo libero con dati personali
+
+Cosa **non** resta sul server:
+
+- il numero WhatsApp in chiaro
+- il nome della cliente in chiaro
+- il testo dei messaggi che contiene nome o telefono
+
+Il bot risponde comunque su WhatsApp usando il numero presente nella richiesta webhook corrente. Quel numero vive solo in memoria per la durata della richiesta/sessione del processo.
+
+La demo web funziona sia con privacy attiva sia con `PRIVACY_MINIMAL_DB=false`. Con privacy attiva l'agenda e le conversazioni mostrano `Cliente #XXXX`. In produzione cambia `PRIVACY_HASH_PEPPER` con un valore lungo e casuale.
+
+## Google Calendar della riflessologa
+
+Di default `GOOGLE_CALENDAR_ENABLED=false`, così la demo parte senza credenziali Google. Quando è attivo:
+
+- il calcolo degli slot esclude anche gli impegni già presenti sul calendario, compresi quelli inseriti a mano;
+- alla conferma il bot crea l'evento sul calendario con nome, servizio e, se disponibile nella richiesta corrente, telefono;
+- in database resta solo `google_event_id`;
+- spostamento e annullamento da WhatsApp aggiornano o cancellano lo stesso evento.
+
+I dati identificativi reali possono quindi stare sul Google Calendar personale della riflessologa, non sul database del server.
+
+### Configurazione passo per passo
+
+1. Apri [Google Cloud Console](https://console.cloud.google.com/) e crea un progetto, oppure usane uno esistente.
+2. Abilita **Google Calendar API**.
+3. Crea un **Service Account** e genera una chiave JSON.
+4. Copia l'email del Service Account, del tipo `nome@progetto.iam.gserviceaccount.com`.
+5. Sul Google Calendar della riflessologa: Impostazioni → Condividi con determinate persone → aggiungi quell'email con permesso **Apportare modifiche agli eventi**.
+6. Copia l'**ID calendario** (di solito l'email del calendario, oppure l'ID nelle impostazioni).
+7. Salva il JSON in `secrets/google-service-account.json` (la cartella è ignorata da git).
+8. In `.env`:
+
+```bash
+GOOGLE_CALENDAR_ENABLED=true
+GOOGLE_CALENDAR_ID=email-o-id-del-calendario
+GOOGLE_SERVICE_ACCOUNT_FILE=/run/secrets/google-service-account.json
+GOOGLE_CALENDAR_ADAPTER=google
+```
+
+9. Riavvia con `docker compose up --build`.
+
+In alternativa al file puoi mettere il JSON in `GOOGLE_SERVICE_ACCOUNT_JSON`. Non committare mai il file delle credenziali né `.env`.
+
+Se Google Calendar non risponde, il bot non conferma la prenotazione e chiede di riprovare. I test automatici usano un adapter in memoria (`GOOGLE_CALENDAR_ADAPTER=memory`) e non chiamano Google.
+
+## Passare dal numero di test Meta alla Cloud API
+
+La modalità predefinita è `WHATSAPP_MODE=demo`. Per il telefono personale senza account Meta usa la sezione Twilio Sandbox. Per collegare il numero dello studio serve un'app Meta e un URL HTTPS pubblico (Meta non accetta `localhost`).
+
+### 1. Crea o apri l'app su Meta for Developers
+
+1. Vai su [https://developers.facebook.com/apps](https://developers.facebook.com/apps).
+2. Crea un'app di tipo business (oppure apri quella già creata) e aggiungi il prodotto **WhatsApp**.
+3. In **WhatsApp → API Setup** (o **Configurazione API**) trovi:
+   - un **numero di test** gratuito fornito da Meta;
+   - il **Phone number ID**;
+   - un **token di accesso temporaneo** (per la produzione userai un token di sistema permanente).
+4. Aggiungi il tuo numero personale come destinatario di test e conferma il codice ricevuto su WhatsApp.
+
+Finché l'app è in modalità sviluppo, il numero di test può scrivere solo ai destinatari autorizzati.
+
+### 2. Pubblica il webhook su HTTPS
+
+Il backend deve essere raggiungibile da Internet, ad esempio con un VPS, un tunnel (`cloudflared`, `ngrok`) o un reverse proxy TLS.
+
+L'URL da registrare è:
+
+```text
+https://TUO-DOMINIO/webhook
+```
+
+In locale, con lo stack Docker già avviato, un tunnel verso la porta `8001` (backend) o `8080` (demo-web, che inoltra `/webhook`) va bene.
+
+### 3. Verifica il webhook
+
+1. In `.env` imposta un valore tuo per `META_VERIFY_TOKEN`.
+2. Nella dashboard Meta: **WhatsApp → Configuration / Configurazione**.
+3. Callback URL: `https://TUO-DOMINIO/webhook`
+4. Verify token: lo stesso valore di `META_VERIFY_TOKEN`
+5. Salva. Meta chiama `GET /webhook?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...`. Se il token coincide, il backend risponde con la challenge in testo semplice.
+6. Sottoscrivi il campo webhook **messages**.
+
+Se imposti anche `META_APP_SECRET` (App Secret dell'app), il backend verifica l'header `X-Hub-Signature-256` sui `POST`.
+
+### 4. Attiva l'invio reale
+
+In `.env`:
+
+```bash
+WHATSAPP_MODE=cloud_api
+META_ACCESS_TOKEN=il-tuo-token
+META_PHONE_NUMBER_ID=id-del-numero
+META_APP_SECRET=app-secret-opzionale-ma-consigliato
+META_VERIFY_TOKEN=lo-stesso-token-della-dashboard
+GRAPH_API_VERSION=v22.0
+```
+
+Riavvia:
+
+```bash
+docker compose up --build
+```
+
+Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La demo web resta utile per l'agenda, ma le chat reali si vedono su WhatsApp.
+
+### 5. Produzione e multi-utente
+
+- Sostituisci il token temporaneo con un **token di sistema** del Business Manager, con permessi `whatsapp_business_messaging` e `whatsapp_business_management`.
+- Collega il numero definitivo dello studio (dopo la migrazione dalla app WhatsApp Business, quando Meta lo consente per il tuo account).
+- Aggiungi le collaboratrici come utenti dell'account WhatsApp Business: potranno rispondere a mano quando il bot è in pausa.
+- Tieni `META_APP_SECRET` valorizzato e servi solo HTTPS.
+- I messaggi di sessione (testo, pulsanti, liste) funzionano nella finestra di 24 ore dopo l'ultimo messaggio della cliente. Per scrivere fuori da quella finestra servono template approvati da Meta: non fanno parte di questa v1.
+
+## Variabili d'ambiente
+
+| Variabile | Default | Significato |
+| --- | --- | --- |
+| `STUDIO_NAME` | `Studio di Riflessologia` | Nome mostrato nel bot e nella demo |
+| `TIMEZONE` | `Europe/Rome` | Fuso usato per slot e agenda |
+| `CORS_ORIGINS` | origini locali | Origini browser ammesse |
+| `DATABASE_URL` | Postgres in Compose | Stringa SQLAlchemy |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `scheduler` | Credenziali del database |
+| `WHATSAPP_MODE` | `demo` | `demo`, `twilio_sandbox` oppure `cloud_api` |
+| `META_VERIFY_TOKEN` | `riflessologia-verify-token` | Token di verifica webhook |
+| `META_ACCESS_TOKEN` | vuoto | Token Cloud API |
+| `META_PHONE_NUMBER_ID` | vuoto | ID del numero WhatsApp |
+| `META_APP_SECRET` | vuoto | Se presente, verifica la firma dei POST |
+| `GRAPH_API_VERSION` | `v22.0` | Versione Graph API |
+| `TWILIO_ACCOUNT_SID` | vuoto | SID account Twilio |
+| `TWILIO_AUTH_TOKEN` | vuoto | Token Twilio; se presente verifica `X-Twilio-Signature` |
+| `TWILIO_WHATSAPP_FROM` | `whatsapp:+14155238886` | Mittente Sandbox |
+| `TWILIO_WEBHOOK_URL` | vuoto | URL pubblico esatto di `/webhook/twilio` |
+| `PRIVACY_MINIMAL_DB` | `true` | Se true, niente telefoni/nomi in chiaro sul DB |
+| `PRIVACY_HASH_PEPPER` | valore di sviluppo | Segreto HMAC per `phone_hash` |
+| `GOOGLE_CALENDAR_ENABLED` | `false` | Attiva sync e blocchi da Google Calendar |
+| `GOOGLE_CALENDAR_ID` | vuoto | ID del calendario condiviso |
+| `GOOGLE_SERVICE_ACCOUNT_FILE` | vuoto | Percorso del JSON del Service Account |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | vuoto | JSON del Service Account in variabile |
+| `GOOGLE_CALENDAR_ADAPTER` | `google` | `google` oppure `memory` per i test |
+| `SLOT_STEP_MINUTES` | `10` | Passo tra uno slot e il successivo |
+| `BOOKING_HORIZON_DAYS` | `14` | Giorni prenotabili in avanti |
+| `MIN_NOTICE_MINUTES` | `60` | Preavviso minimo |
+| `BACKEND_PORT` | `8001` | Porta host del backend |
+| `DEMO_WEB_PORT` | `8080` | Porta host della demo |
+| `POSTGRES_PORT` | `5432` | Porta host di Postgres |
+
+## Endpoint principali
+
+### Webhook Meta
+
+| Metodo | Percorso | Uso |
+| --- | --- | --- |
+| `GET` | `/webhook` | Verifica `hub.mode`, `hub.verify_token`, `hub.challenge` |
+| `POST` | `/webhook` | Messaggi in arrivo (testo, pulsanti, liste) |
+| `POST` | `/webhook/twilio` | Webhook Twilio Sandbox (`From`, `Body`, form urlencoded) |
+| `GET` | `/health` | Stato del backend e modalità WhatsApp |
+
+### Demo e agenda
+
+| Metodo | Percorso | Uso |
+| --- | --- | --- |
+| `GET` | `/api/settings` | Nome studio, fuso, modalità |
+| `POST` | `/api/demo/inbound` | Simula un messaggio cliente |
+| `POST` | `/api/demo/operator/{phone}` | Risposta manuale in handover |
+| `GET` | `/api/conversations` | Elenco conversazioni |
+| `GET` | `/api/conversations/{phone}/messages` | Storico chat |
+| `POST` | `/api/conversations/{phone}/handover` | Pausa o riattiva il bot (`{"active": true/false}`) |
+| `GET` | `/api/appointments` | Agenda (`day`, `phone`, `status`) |
+| `POST` | `/api/appointments` | Crea appuntamento |
+| `POST` | `/api/appointments/{id}/cancel` | Annulla |
+| `POST` | `/api/appointments/{id}/reschedule` | Sposta (`start_at` in query) |
+| `GET` | `/api/slots` | Slot liberi (`service_id`, `day`) |
+| `GET` `POST` `PATCH` | `/api/services` | Elenco, creazione, aggiornamento servizi |
+| `GET` `PUT` | `/api/working-hours` | Lettura e sostituzione orari |
+| `GET` | `/api/agenda` | Riepilogo giornaliero |
+
+Esempio di verifica webhook:
+
+```bash
+curl "http://localhost:8001/webhook?hub.mode=subscribe&hub.verify_token=riflessologia-verify-token&hub.challenge=12345"
+```
+
+Esempio simulatore:
+
+```bash
+curl -X POST http://localhost:8001/api/demo/inbound \
+  -H "Content-Type: application/json" \
+  -d '{"phone":"393331110001","text":"ciao","profile_name":"Maria Rossi"}'
+```
+
+## Test automatici
+
+Dal backend, con le dipendenze installate:
+
+```bash
+cd backend
+python -m pip install -r requirements.txt
+python -m pytest -q
+```
+
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio Sandbox, privacy-first e Google Calendar.
+
+## Sviluppo senza Docker
+
+Backend:
+
+```bash
+cd backend
+python -m pip install -r requirements.txt
+DATABASE_URL=sqlite:///./scheduler.db WHATSAPP_MODE=demo uvicorn app.main:app --reload --port 8000
+```
+
+Frontend:
+
+```bash
+cd demo-web
+npm install
+npm run dev
+```
+
+La demo di sviluppo è su [http://localhost:5173](http://localhost:5173) e inoltra le API al backend sulla porta 8000.

@@ -1,0 +1,58 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    studio_name: str = "Studio di Riflessologia"
+    timezone: str = "Europe/Rome"
+    cors_origins: str = "http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173"
+    database_url: str = "sqlite:///./scheduler.db"
+
+    whatsapp_mode: str = "demo"
+    meta_verify_token: str = "riflessologia-verify-token"
+    meta_access_token: str = ""
+    meta_phone_number_id: str = ""
+    meta_app_secret: str = ""
+    graph_api_version: str = "v22.0"
+
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_whatsapp_from: str = "whatsapp:+14155238886"
+    twilio_webhook_url: str = ""
+
+    slot_step_minutes: int = 10
+    booking_horizon_days: int = 14
+    min_notice_minutes: int = 60
+
+    privacy_minimal_db: bool = True
+    privacy_hash_pepper: str = "cambia-questo-pepper-in-produzione"
+
+    google_calendar_enabled: bool = False
+    google_calendar_id: str = ""
+    google_service_account_file: str = ""
+    google_service_account_json: str = ""
+    google_calendar_adapter: str = "google"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+
+    @property
+    def mode(self) -> str:
+        return self.whatsapp_mode.strip().lower()
+
+    @property
+    def is_cloud_api(self) -> bool:
+        return self.mode == "cloud_api"
+
+    @property
+    def is_twilio_sandbox(self) -> bool:
+        return self.mode == "twilio_sandbox"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

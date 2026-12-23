@@ -1,0 +1,122 @@
+from datetime import datetime, time
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class ServiceIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    short_name: str = Field(min_length=1, max_length=24)
+    duration_minutes: int = Field(gt=0, le=240)
+    description: str = Field(default="", max_length=240)
+    active: bool = True
+
+
+class ServiceOut(ServiceIn):
+    id: int
+
+    model_config = {"from_attributes": True}
+
+
+class WorkingHourIn(BaseModel):
+    weekday: int = Field(ge=0, le=6)
+    start_time: time
+    end_time: time
+
+
+class WorkingHourOut(WorkingHourIn):
+    id: int
+
+    model_config = {"from_attributes": True}
+
+
+class AppointmentCreate(BaseModel):
+    phone: str
+    client_name: str = Field(min_length=2, max_length=120)
+    service_id: int
+    start_at: datetime
+    notes: str = ""
+
+
+class AppointmentOut(BaseModel):
+    id: int
+    phone: str
+    client_name: str
+    display_code: str = ""
+    lookup_id: str = ""
+    google_event_id: str | None = None
+    service_id: int
+    service_name: str
+    duration_minutes: int
+    start_at: datetime
+    end_at: datetime
+    status: str
+    notes: str
+
+    model_config = {"from_attributes": True}
+
+
+class SlotOut(BaseModel):
+    start_at: datetime
+    end_at: datetime
+    label: str
+
+
+class ConversationOut(BaseModel):
+    phone: str
+    lookup_id: str = ""
+    display_code: str = ""
+    profile_name: str
+    client_name: str
+    state: str
+    handover_active: bool
+    updated_at: datetime
+    last_message: str = ""
+
+    model_config = {"from_attributes": True}
+
+
+class MessageOut(BaseModel):
+    id: int
+    phone: str
+    direction: str
+    sender: str
+    message_type: str
+    body: str
+    payload: dict[str, Any]
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class DemoInboundIn(BaseModel):
+    phone: str
+    text: str | None = None
+    interactive_id: str | None = None
+    interactive_title: str | None = None
+    profile_name: str | None = None
+
+
+class OperatorMessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class HandoverIn(BaseModel):
+    active: bool
+
+
+class SettingsOut(BaseModel):
+    studio_name: str
+    timezone: str
+    whatsapp_mode: str
+    booking_horizon_days: int
+    slot_step_minutes: int
+    privacy_minimal_db: bool = True
+    google_calendar_enabled: bool = False
+
+
+class DemoSessionOut(BaseModel):
+    lookup_id: str
+    display_code: str
+    handover_active: bool
+    privacy_minimal_db: bool
