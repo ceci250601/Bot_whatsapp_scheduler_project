@@ -58,16 +58,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Poi apri [http://localhost:8080](http://localhost:8080).
-
-Nella demo:
-
-1. Scegli un numero cliente simulato (oppure inseriscine uno).
-2. Scrivi `ciao` oppure tocca **Menu**.
-3. Prova **Prenota appuntamento**: servizio → giorno → orario → nome → conferma.
-4. Controlla l'**Agenda studio**: l'appuntamento compare e lo slot sparisce dagli orari liberi.
-5. Prova **I miei appuntamenti**, **Sposta**, **Annulla**.
-6. Tocca **Parla con l'operatrice**: il bot smette di rispondere. Dalla scheda Conversazioni puoi scrivere come operatrice e poi **Riprendi bot**.
+Poi apri [http://localhost:8080](http://localhost:8080). Per i test passo-passo della logica del bot, senza credenziali, usa la guida **Test dalla Demo Web** più sotto.
 
 Per fermare lo stack: `docker compose down`. I dati restano nel volume `postgres_data`.
 
@@ -83,13 +74,92 @@ Orari iniziali: lunedì–venerdì 09:00–13:00 e 14:30–19:00, sabato 09:00�
 
 Il motore calcola gli slot in base a durata del trattamento, fasce di apertura, preavviso minimo e appuntamenti già confermati. Due clienti non possono occupare lo stesso intervallo.
 
+## Test dalla Demo Web
+
+La demo locale su [http://localhost:8080](http://localhost:8080) permette di provare **tutta la logica del bot a 0 €**: nessuna credenziale Twilio, nessun account Meta, testo libero e pulsanti/liste cliccabili. È il modo più rapido per verificare prenotazione, spostamento, annullamento, agenda e passaggio a operatrice.
+
+### 1. Avvia i container e apri la demo
+
+```bash
+cp .env.example .env   # solo la prima volta, se `.env` non esiste ancora
+docker compose up -d
+```
+
+Se le immagini non sono ancora state costruite, usa `docker compose up --build -d`. Per questi test lascia `WHATSAPP_MODE=demo` in `.env`. Poi apri [http://localhost:8080](http://localhost:8080). In alto a destra deve comparire **Modalità demo**.
+
+### 2. Prova la chat come una cliente
+
+1. Nella chat a sinistra lascia il numero fittizio predefinito (oppure scegline uno dal menu a tendina).
+2. Scrivi `Ciao` e invia: il bot risponde con il menu.
+3. Tocca **Prenota appuntamento** e completa il flusso: servizio → giorno → orario → nome → conferma.
+4. Tocca **I miei appuntamenti** e controlla che la prenotazione appena creata sia elencata.
+5. Tocca **Sposta appuntamento**, scegli un nuovo giorno/orario e conferma.
+6. Tocca **Annulla appuntamento** e conferma la disdetta.
+7. Tocca **Parla con l'operatrice**: il bot smette di rispondere su quella chat. Dalla scheda **Conversazioni** puoi scrivere come operatrice e poi **Riprendi bot**.
+
+### 3. Controlla Agenda e slot liberi
+
+1. Apri la scheda **Agenda studio** e seleziona il giorno della prenotazione.
+2. Con la privacy attiva (`PRIVACY_MINIMAL_DB=true`, valore predefinito) l'appuntamento compare con un codice anonimo del tipo `Cliente #XXXX` (ad esempio `Cliente #A3F9`).
+3. Apri la scheda **Slot liberi**, scegli lo stesso servizio e lo stesso giorno: lo slot appena occupato non è più disponibile.
+4. Dopo uno spostamento o un annullamento, ricontrolla Agenda e Slot liberi: l'elenco si aggiorna da solo.
+
+### 4. Simula una seconda cliente
+
+Cambia il numero fittizio nella chat demo: scegli un altro preset, oppure scrivi un altro numero nel campo e tocca **Apri chat**. Da quel momento stai parlando come un'altra cliente. Le prenotazioni della prima restano in agenda; gli slot già occupati non sono prenotabili dalla seconda.
+
+Per testare gratuitamente sul **WhatsApp reale**, con testo libero e pulsanti interattivi, passa a **Meta Cloud API** (`WHATSAPP_MODE=cloud_api`). Istruzioni nella sezione **Passare dal numero di test Meta alla Cloud API**.
+
 ## Test dal telefono con Twilio Try out WhatsApp
 
 Questa modalità serve a provare il bot dal **tuo WhatsApp reale** senza creare un Business Portfolio Meta e senza migrare il numero dello studio. Twilio **non** supporta i pulsanti/liste native di Meta in questo ambiente di test: il bot risponde quindi con **opzioni numerate**. Rispondi con `1`, `2`, `3`…
 
 Sulla **nuova Twilio One Console** il percorso consigliato è **Try out WhatsApp**. Il vecchio Sandbox (`+1 415 523 8886`) resta disponibile solo nella legacy Console.
 
-Quando `TWILIO_ACCOUNT_SID` e `TWILIO_AUTH_TOKEN` sono configurati, con `WHATSAPP_MODE=twilio_sandbox` il backend **invia le risposte via API REST di Twilio** (`POST /2010-04-01/Accounts/{AccountSid}/Messages.json`) e restituisce al webhook un TwiML vuoto (`<Response></Response>`). Questo è necessario perché il nuovo **Try out WhatsApp** **non supporta il TwiML XML diretto in risposta** (`Direct TwiML XML is not supported during response`). Senza quelle credenziali il webhook continua a rispondere in TwiML, utile solo con la Sandbox legacy.
+### Ruoli dei due numeri durante i test WhatsApp
+
+Durante i test ci sono sempre due ruoli distinti:
+
+- Il **numero di prova** (il numero Twilio Trial / Try out WhatsApp, oppure il numero business di test Meta) simula il **numero WhatsApp della riflessologa**, cioè il numero collegato al bot.
+- Il **tuo WhatsApp personale** simula la **cliente** che scrive per prenotare.
+
+Dal telefono scrivi quindi *al* numero di test, come farebbe una cliente allo studio. Le risposte del bot, quando Twilio le consegna, arrivano sul tuo WhatsApp personale.
+
+### Come funziona il flusso WhatsApp → Twilio → ngrok → Bot
+
+All'andata il messaggio segue sempre questo percorso:
+
+```text
+WhatsApp → Twilio → ngrok → Bot
+```
+
+1. La cliente (il tuo WhatsApp personale) scrive al numero di prova.
+2. Twilio riceve il messaggio e chiama il webhook HTTPS che hai configurato.
+3. **ngrok** è solo il tunnel: prende la richiesta HTTP pubblica e la porta al backend locale sulla porta `8001`.
+4. Il bot elabora il messaggio (menu, prenotazione, spostamento, annullamento, handover).
+
+La cifratura in transito è già gestita da HTTPS. `TWILIO_AUTH_TOKEN` **non cifra il messaggio**. È semplicemente la **password** dell'API Twilio: insieme a `TWILIO_ACCOUNT_SID` (che fa da username) il bot la usa **al ritorno**, quando deve inviare la risposta in uscita con una chiamata REST a `api.twilio.com`.
+
+`backend/app/api/twilio.py` ha due comportamenti:
+
+- **Con `TWILIO_ACCOUNT_SID` e `TWILIO_AUTH_TOKEN` configurati:** il bot invia la risposta tramite una chiamata separata all'API REST di Twilio (`POST /2010-04-01/Accounts/{AccountSid}/Messages.json` su `api.twilio.com`) e risponde al webhook con `<Response></Response>` vuoto, così il messaggio non parte due volte. Questo percorso è quello previsto da **Try out WhatsApp**, che non accetta il TwiML XML diretto in risposta (`Direct TwiML XML is not supported during response`).
+- **Senza `TWILIO_AUTH_TOKEN`:** il bot usa il fallback TwiML e inserisce il testo della risposta direttamente nel body HTTP: `<Response><Message>...</Message></Response>`. Quel testo è visibile in chiaro su ngrok inspect: [http://127.0.0.1:4040](http://127.0.0.1:4040).
+
+`TWILIO_AUTH_TOKEN` abilita anche la verifica della firma `X-Twilio-Signature` sulle richieste in arrivo.
+
+### Limite noto: Twilio One Console Trial (`Errore 21654 — ContentSid Required`)
+
+Sugli account Trial della nuova **Twilio One Console** (`Try out WhatsApp`), Twilio blocca sia le risposte TwiML dirette sia l'invio di messaggi di testo libero (`Body`) tramite API REST. La chiamata torna `400 Bad Request` con codice **`21654` (`ContentSid Required`)**. Finché l'account non viene aggiornato, Twilio accetta solo i template fissi pre-approvati di prova: il bot può ricevere i tuoi messaggi, ma la risposta libera spesso **non arriva sul telefono**.
+
+Trucco pratico per il debug locale, anche con questo limite:
+
+1. In `.env` svuota temporaneamente il token: `TWILIO_AUTH_TOKEN=`
+2. Riavvia il backend, ad esempio con `docker compose up -d --build` (oppure riavvia solo il servizio `backend`).
+3. Invia comunque i messaggi dal tuo WhatsApp reale al numero di test.
+4. Il bot esegue davvero la logica: se completi una prenotazione, l'appuntamento compare nell'agenda su [http://localhost:8080](http://localhost:8080).
+5. Apri ngrok inspect su [http://127.0.0.1:4040](http://127.0.0.1:4040): nella risposta HTTP del webhook vedi il testo esatto che il bot avrebbe inviato su WhatsApp.
+
+In questa modalità stai verificando webhook, motore di prenotazione e agenda. Per leggere le risposte sul telefono serve un account Twilio aggiornato, oppure la demo web / Meta Cloud API. Per testare tutta la logica a 0 €, con pulsanti e testo libero, usa la sezione **Test dalla Demo Web**. Per WhatsApp reale gratuito con testo libero e pulsanti interattivi passa a **Meta Cloud API** (`WHATSAPP_MODE=cloud_api`).
 
 ### 1. Crea l'account Twilio e apri Try out WhatsApp
 
@@ -122,6 +192,8 @@ cloudflared tunnel --url http://localhost:8001
 
 Copia l'URL HTTPS generato, ad esempio `https://abcd1234.ngrok-free.app`.
 
+Con ngrok puoi ispezionare le richieste in arrivo e le risposte del bot su [http://127.0.0.1:4040](http://127.0.0.1:4040). ngrok resta solo il tunnel verso la porta `8001`: non interpreta i messaggi WhatsApp e non sostituisce Twilio.
+
 In alternativa puoi puntare il tunnel alla porta `8080` della demo web: Nginx inoltra comunque `/webhook/twilio` al backend.
 
 ### 4. Imposta il webhook su Try out WhatsApp
@@ -151,7 +223,7 @@ TWILIO_WEBHOOK_URL=https://TUO-SOTTODOMINIO/webhook/twilio
 
 Imposta `TWILIO_WHATSAPP_FROM` con il **numero di test mostrato nella One Console**, in formato WhatsApp (es. `whatsapp:+49...`). Il default `whatsapp:+14155238886` vale per la Sandbox legacy; se la One Console ti assegna un altro numero, usa quello come mittente delle risposte REST.
 
-`TWILIO_ACCOUNT_SID` e `TWILIO_AUTH_TOKEN` servono all'invio REST delle risposte. `TWILIO_AUTH_TOKEN` abilita anche la verifica della firma `X-Twilio-Signature`. `TWILIO_WEBHOOK_URL` deve coincidere **esattamente** con l'URL salvato in Twilio, altrimenti la verifica fallisce dietro tunnel o reverse proxy.
+`TWILIO_ACCOUNT_SID` è lo username dell'API Twilio; `TWILIO_AUTH_TOKEN` è la password usata dal bot **al ritorno**, per inviare la risposta in uscita. Lo stesso token abilita anche la verifica della firma `X-Twilio-Signature`. `TWILIO_WEBHOOK_URL` deve coincidere **esattamente** con l'URL salvato in Twilio, altrimenti la verifica fallisce dietro tunnel o reverse proxy.
 
 Riavvia:
 
@@ -308,8 +380,8 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `META_PHONE_NUMBER_ID` | vuoto | ID del numero WhatsApp |
 | `META_APP_SECRET` | vuoto | Se presente, verifica la firma dei POST |
 | `GRAPH_API_VERSION` | `v22.0` | Versione Graph API |
-| `TWILIO_ACCOUNT_SID` | vuoto | SID account Twilio; con il token abilita l'invio REST delle risposte |
-| `TWILIO_AUTH_TOKEN` | vuoto | Token Twilio; se presente verifica `X-Twilio-Signature` e, con il SID, abilita l'invio REST |
+| `TWILIO_ACCOUNT_SID` | vuoto | Username dell'API Twilio; con il token abilita l'invio REST delle risposte |
+| `TWILIO_AUTH_TOKEN` | vuoto | Password dell'API Twilio (non cifra i messaggi). Se presente verifica `X-Twilio-Signature` e, con il SID, abilita l'invio REST; se vuoto il webhook usa il fallback TwiML |
 | `TWILIO_WHATSAPP_FROM` | `whatsapp:+14155238886` | Mittente WhatsApp: usa il numero di test mostrato in Try out WhatsApp (es. `whatsapp:+49...`) |
 | `TWILIO_WEBHOOK_URL` | vuoto | URL pubblico esatto di `/webhook/twilio` |
 | `PRIVACY_MINIMAL_DB` | `true` | Se true, niente telefoni/nomi in chiaro sul DB |
