@@ -4,14 +4,19 @@ from xml.sax.saxutils import escape
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.database import get_db
 from app.inbound import process_incoming
 from app.phones import normalize_phone
 from app.security import verify_twilio_signature
+from app.whatsapp.factory import get_transport
+from app.whatsapp.types import text_message
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+JOIN_REPLY = "Sandbox collegata. Scrivi CIAO per aprire il menu prenotazioni dello studio."
+ERROR_REPLY = "Si è verificato un errore. Riprova tra poco oppure scrivi MENU."
 
 
 def twiml_response(messages: list[str]) -> Response:
@@ -29,6 +34,18 @@ def _public_url(request: Request) -> str:
     proto = request.headers.get("x-forwarded-proto") or request.url.scheme
     host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
     return f"{proto}://{host}{request.url.path}"
+
+
+def _use_rest_delivery(settings: Settings) -> bool:
+    return (
+        settings.whatsapp_mode == "twilio_sandbox"
+        and bool(settings.twilio_account_sid)
+        and bool(settings.twilio_auth_token)
+    )
+
+
+def _send_rest_text(phone: str, body: str) -> None:
+    get_transport().send(phone, text_message(body))
 
 
 @router.post("/webhook/twilio")
@@ -59,6 +76,7 @@ async def twilio_webhook(request: Request, db: Session = Depends(get_db)) -> Res
     body = (params.get("Body") or "").strip()
     profile_name = params.get("ProfileName") or ""
     message_sid = params.get("MessageSid") or params.get("SmsSid")
+    use_rest_delivery = _use_rest_delivery(settings)
 
     if not sender:
         return twiml_response([])
@@ -70,9 +88,13 @@ async def twilio_webhook(request: Request, db: Session = Depends(get_db)) -> Res
         return twiml_response([])
 
     if body.lower().startswith("join "):
-        return twiml_response(
-            ["Sandbox collegata. Scrivi CIAO per aprire il menu prenotazioni dello studio."]
-        )
+        if use_rest_delivery:
+            try:
+                _send_rest_text(phone, JOIN_REPLY)
+            except Exception:  # noqa: BLE001
+                logger.exception("Errore di invio REST Twilio per la conferma join")
+            return twiml_response([])
+        return twiml_response([JOIN_REPLY])
 
     try:
         replies = process_incoming(
@@ -81,10 +103,19 @@ async def twilio_webhook(request: Request, db: Session = Depends(get_db)) -> Res
             text=body,
             profile_name=profile_name,
             wa_message_id=message_sid,
-            deliver=False,
+            deliver=use_rest_delivery,
         )
     except Exception:  # noqa: BLE001
+        if use_rest_delivery:
+            logger.exception("Errore di invio REST Twilio nella gestione del messaggio")
+            try:
+                _send_rest_text(phone, ERROR_REPLY)
+            except Exception:  # noqa: BLE001
+                logger.exception("Errore di invio REST Twilio del messaggio di errore")
+            return twiml_response([])
         logger.exception("Errore nella gestione del messaggio Twilio")
-        return twiml_response(["Si è verificato un errore. Riprova tra poco oppure scrivi MENU."])
+        return twiml_response([ERROR_REPLY])
 
+    if use_rest_delivery:
+        return twiml_response([])
     return twiml_response([reply.as_plain_text() for reply in replies])

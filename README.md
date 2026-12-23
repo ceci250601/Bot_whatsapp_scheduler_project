@@ -5,7 +5,7 @@ Prima versione (v1) del bot di prenotazione appuntamenti per lo studio di rifles
 Sono disponibili tre modalità:
 
 - `demo`: simulatore web, nessuna credenziale;
-- `twilio_sandbox`: test dal **telefono WhatsApp personale** con la Sandbox gratuita di Twilio, senza Business Portfolio Meta;
+- `twilio_sandbox`: test dal **telefono WhatsApp personale** con Twilio **Try out WhatsApp** (One Console) o con la Sandbox legacy, senza Business Portfolio Meta;
 - `cloud_api`: produzione sul numero dello studio tramite Meta Cloud API.
 
 Il repository include:
@@ -83,28 +83,26 @@ Orari iniziali: lunedì–venerdì 09:00–13:00 e 14:30–19:00, sabato 09:00�
 
 Il motore calcola gli slot in base a durata del trattamento, fasce di apertura, preavviso minimo e appuntamenti già confermati. Due clienti non possono occupare lo stesso intervallo.
 
-## Test dal telefono con Twilio WhatsApp Sandbox
+## Test dal telefono con Twilio Try out WhatsApp
 
-Questa modalità serve a provare il bot dal **tuo WhatsApp reale** senza creare un Business Portfolio Meta e senza migrare il numero dello studio. La Sandbox Twilio è gratuita per i test, usa un numero condiviso (`+1 415 523 8886`) e **non** supporta i pulsanti/liste native di Meta: il bot risponde quindi con **opzioni numerate**. Rispondi con `1`, `2`, `3`…
+Questa modalità serve a provare il bot dal **tuo WhatsApp reale** senza creare un Business Portfolio Meta e senza migrare il numero dello studio. Twilio **non** supporta i pulsanti/liste native di Meta in questo ambiente di test: il bot risponde quindi con **opzioni numerate**. Rispondi con `1`, `2`, `3`…
 
-### 1. Crea l'account Twilio e attiva la Sandbox
+Sulla **nuova Twilio One Console** il percorso consigliato è **Try out WhatsApp**. Il vecchio Sandbox (`+1 415 523 8886`) resta disponibile solo nella legacy Console.
+
+Quando `TWILIO_ACCOUNT_SID` e `TWILIO_AUTH_TOKEN` sono configurati, con `WHATSAPP_MODE=twilio_sandbox` il backend **invia le risposte via API REST di Twilio** (`POST /2010-04-01/Accounts/{AccountSid}/Messages.json`) e restituisce al webhook un TwiML vuoto (`<Response></Response>`). Questo è necessario perché il nuovo **Try out WhatsApp** **non supporta il TwiML XML diretto in risposta** (`Direct TwiML XML is not supported during response`). Senza quelle credenziali il webhook continua a rispondere in TwiML, utile solo con la Sandbox legacy.
+
+### 1. Crea l'account Twilio e apri Try out WhatsApp
 
 1. Registrati su [https://www.twilio.com/try-twilio](https://www.twilio.com/try-twilio) (account trial gratuito).
-2. Apri la **legacy Console** e vai alla pagina WhatsApp Sandbox, ad esempio [https://console.twilio.com/us1/develop/sms/try-it-out/whatsapp-learn](https://console.twilio.com/us1/develop/sms/try-it-out/whatsapp-learn).
-3. Accetta i termini e annota:
-   - il numero Sandbox `+1 415 523 8886`;
-   - il codice di join, del tipo `join <due-parole>`;
-   - **Account SID** e **Auth Token** (Account Info).
+2. Apri la **Twilio One Console** e vai su **Try out WhatsApp** (sezione Try it out → Communications → Send a WhatsApp message), documentazione: [https://www.twilio.com/docs/usage/trials/try-out-whatsapp](https://www.twilio.com/docs/usage/trials/try-out-whatsapp).
+3. Se richiesto, accetta i termini.
+4. Annota:
+   - il **numero di test WhatsApp** mostrato nella console (può essere diverso da `+1 415 523 8886`, ad esempio un numero `+49…`);
+   - **Account SID** e **Auth Token**.
 
 ### 2. Collega il tuo telefono
 
-Dal WhatsApp personale invia al numero `+1 415 523 8886` il messaggio:
-
-```text
-join <il-tuo-codice>
-```
-
-Attendi la conferma di Twilio. La sessione Sandbox scade dopo alcuni giorni: in quel caso rimanda il codice `join`.
+Nella pagina **Try out WhatsApp** collega il dispositivo: scansiona il QR code oppure invia dal WhatsApp personale il messaggio di join precompilato al numero di test mostrato in console. Completa l'eventuale verifica del numero.
 
 ### 3. Esponi il backend Docker su HTTPS
 
@@ -126,17 +124,18 @@ Copia l'URL HTTPS generato, ad esempio `https://abcd1234.ngrok-free.app`.
 
 In alternativa puoi puntare il tunnel alla porta `8080` della demo web: Nginx inoltra comunque `/webhook/twilio` al backend.
 
-### 4. Imposta il webhook della Sandbox
+### 4. Imposta il webhook su Try out WhatsApp
 
-1. Nella Sandbox Twilio apri **Sandbox settings**.
-2. In **When a message comes in** inserisci:
+1. Nella pagina **Try out WhatsApp** apri la scheda **Inbound**.
+2. In **Auto-Reply settings** scegli **Custom**.
+3. Come webhook inserisci:
 
 ```text
 https://TUO-SOTTODOMINIO/webhook/twilio
 ```
 
-3. Metodo: `POST`.
-4. Salva.
+4. Metodo: `POST`.
+5. Salva.
 
 ### 5. Attiva la modalità nel progetto
 
@@ -146,11 +145,13 @@ In `.env`:
 WHATSAPP_MODE=twilio_sandbox
 TWILIO_ACCOUNT_SID=ACxxxxxxxx
 TWILIO_AUTH_TOKEN=il-tuo-auth-token
-TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
+TWILIO_WHATSAPP_FROM=whatsapp:+49xxxxxxxxxx
 TWILIO_WEBHOOK_URL=https://TUO-SOTTODOMINIO/webhook/twilio
 ```
 
-`TWILIO_AUTH_TOKEN` abilita anche la verifica della firma `X-Twilio-Signature`. `TWILIO_WEBHOOK_URL` deve coincidere **esattamente** con l'URL salvato nella Sandbox, altrimenti la verifica fallisce dietro tunnel o reverse proxy.
+Imposta `TWILIO_WHATSAPP_FROM` con il **numero di test mostrato nella One Console**, in formato WhatsApp (es. `whatsapp:+49...`). Il default `whatsapp:+14155238886` vale per la Sandbox legacy; se la One Console ti assegna un altro numero, usa quello come mittente delle risposte REST.
+
+`TWILIO_ACCOUNT_SID` e `TWILIO_AUTH_TOKEN` servono all'invio REST delle risposte. `TWILIO_AUTH_TOKEN` abilita anche la verifica della firma `X-Twilio-Signature`. `TWILIO_WEBHOOK_URL` deve coincidere **esattamente** con l'URL salvato in Twilio, altrimenti la verifica fallisce dietro tunnel o reverse proxy.
 
 Riavvia:
 
@@ -158,11 +159,15 @@ Riavvia:
 docker compose up --build
 ```
 
-Poi dal telefono scrivi `ciao` al numero Sandbox. Il bot risponde con il menu numerato. Per prenotare: `1`, poi il numero del servizio, del giorno e dell'orario, quindi nome e conferma.
+Poi dal telefono scrivi `ciao` al numero di test. Il bot risponde con il menu numerato. Per prenotare: `1`, poi il numero del servizio, del giorno e dell'orario, quindi nome e conferma.
 
-L'agenda su [http://localhost:8080](http://localhost:8080) mostra le stesse conversazioni e gli appuntamenti creati dal telefono. Se chiedi l'operatrice, il bot si mette in pausa; dalla dashboard puoi rispondere e poi riattivarlo. I messaggi asincroni (risposta operatrice, ripresa bot) partono tramite API REST Twilio se SID e token sono configurati.
+L'agenda su [http://localhost:8080](http://localhost:8080) mostra le stesse conversazioni e gli appuntamenti creati dal telefono. Se chiedi l'operatrice, il bot si mette in pausa; dalla dashboard puoi rispondere e poi riattivarlo. Anche i messaggi asincroni (risposta operatrice, ripresa bot) partono tramite API REST Twilio quando SID e token sono configurati.
 
-La Sandbox è solo per i test: per il numero definitivo dello studio usa `cloud_api`.
+**Try out WhatsApp** e la Sandbox sono solo per i test: per il numero definitivo dello studio usa `cloud_api`.
+
+### Sandbox legacy (opzionale)
+
+Se usi ancora la **legacy Console**, puoi attivare la WhatsApp Sandbox, collegare il telefono con `join <due-parole>` al numero `+1 415 523 8886` e impostare **When a message comes in** su `https://TUO-SOTTODOMINIO/webhook/twilio`. In quel caso `TWILIO_WHATSAPP_FROM` resta `whatsapp:+14155238886`. Con SID e token configurati il backend usa comunque l'invio REST, così non ci sono risposte duplicate.
 
 ## Modalità privacy-first
 
@@ -222,7 +227,7 @@ Se Google Calendar non risponde, il bot non conferma la prenotazione e chiede di
 
 ## Passare dal numero di test Meta alla Cloud API
 
-La modalità predefinita è `WHATSAPP_MODE=demo`. Per il telefono personale senza account Meta usa la sezione Twilio Sandbox. Per collegare il numero dello studio serve un'app Meta e un URL HTTPS pubblico (Meta non accetta `localhost`).
+La modalità predefinita è `WHATSAPP_MODE=demo`. Per il telefono personale senza account Meta usa la sezione Twilio Try out WhatsApp. Per collegare il numero dello studio serve un'app Meta e un URL HTTPS pubblico (Meta non accetta `localhost`).
 
 ### 1. Crea o apri l'app su Meta for Developers
 
@@ -303,9 +308,9 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `META_PHONE_NUMBER_ID` | vuoto | ID del numero WhatsApp |
 | `META_APP_SECRET` | vuoto | Se presente, verifica la firma dei POST |
 | `GRAPH_API_VERSION` | `v22.0` | Versione Graph API |
-| `TWILIO_ACCOUNT_SID` | vuoto | SID account Twilio |
-| `TWILIO_AUTH_TOKEN` | vuoto | Token Twilio; se presente verifica `X-Twilio-Signature` |
-| `TWILIO_WHATSAPP_FROM` | `whatsapp:+14155238886` | Mittente Sandbox |
+| `TWILIO_ACCOUNT_SID` | vuoto | SID account Twilio; con il token abilita l'invio REST delle risposte |
+| `TWILIO_AUTH_TOKEN` | vuoto | Token Twilio; se presente verifica `X-Twilio-Signature` e, con il SID, abilita l'invio REST |
+| `TWILIO_WHATSAPP_FROM` | `whatsapp:+14155238886` | Mittente WhatsApp: usa il numero di test mostrato in Try out WhatsApp (es. `whatsapp:+49...`) |
 | `TWILIO_WEBHOOK_URL` | vuoto | URL pubblico esatto di `/webhook/twilio` |
 | `PRIVACY_MINIMAL_DB` | `true` | Se true, niente telefoni/nomi in chiaro sul DB |
 | `PRIVACY_HASH_PEPPER` | valore di sviluppo | Segreto HMAC per `phone_hash` |
@@ -329,7 +334,7 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | --- | --- | --- |
 | `GET` | `/webhook` | Verifica `hub.mode`, `hub.verify_token`, `hub.challenge` |
 | `POST` | `/webhook` | Messaggi in arrivo (testo, pulsanti, liste) |
-| `POST` | `/webhook/twilio` | Webhook Twilio Sandbox (`From`, `Body`, form urlencoded) |
+| `POST` | `/webhook/twilio` | Webhook Twilio Try out WhatsApp / Sandbox (`From`, `Body`, form urlencoded) |
 | `GET` | `/health` | Stato del backend e modalità WhatsApp |
 
 ### Demo e agenda
@@ -375,7 +380,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio Sandbox, privacy-first e Google Calendar.
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first e Google Calendar.
 
 ## Sviluppo senza Docker
 
