@@ -110,7 +110,7 @@ function romeDay(iso) {
 }
 
 function clientLabel(item) {
-  return item.client_name || item.display_code || item.phone || "Cliente";
+  return item.client_name || item.profile_name || item.display_code || item.phone || "Cliente";
 }
 
 function privacyHint() {
@@ -239,14 +239,16 @@ function renderAgenda(body) {
       <button class="ghost" id="month-today" type="button">Oggi</button>
       <button class="ghost" id="reload-agenda" type="button">Aggiorna</button>
     </div>
-    <div class="calendar">
-      <div class="calendar-weekdays">${WEEKDAYS_SHORT.map((label) => `<span>${label}</span>`).join("")}</div>
-      <div class="calendar-grid" id="calendar-grid"></div>
+    <div class="agenda-layout">
+      <div class="calendar">
+        <div class="calendar-weekdays">${WEEKDAYS_SHORT.map((label) => `<span>${label}</span>`).join("")}</div>
+        <div class="calendar-grid" id="calendar-grid"></div>
+      </div>
+      <section class="day-detail">
+        <h2 id="day-detail-title"></h2>
+        <div class="cards" id="agenda-list"></div>
+      </section>
     </div>
-    <section class="day-detail">
-      <h2 id="day-detail-title"></h2>
-      <div class="cards" id="agenda-list"></div>
-    </section>
   `;
   body.querySelector("#month-prev").addEventListener("click", async () => {
     state.calendarMonth = shiftMonth(state.calendarMonth, -1);
@@ -319,7 +321,7 @@ function renderAgenda(body) {
       <article class="item">
         <div>
           <h3>${escapeHtml(clientLabel(item))} · ${escapeHtml(item.service_name)}</h3>
-          <p>${formatWhen(item.start_at)} · ${escapeHtml(item.display_code || item.phone)}</p>
+          <p>${formatWhen(item.start_at)} · ${escapeHtml(state.settings?.privacy_minimal_db ? (item.display_code || item.phone) : (item.phone || item.display_code))}</p>
         </div>
         <button class="danger" type="button">Annulla</button>
       </article>
@@ -503,8 +505,8 @@ function renderDashboard() {
     const card = el(`
       <article class="item">
         <div>
-          <h3>${escapeHtml(item.client_name || item.display_code || item.phone)}</h3>
-          <p>${escapeHtml(item.display_code || item.phone)} · ${escapeHtml(item.last_message || "Nessun messaggio")}</p>
+          <h3>${escapeHtml(clientLabel(item))}</h3>
+          <p>${escapeHtml(item.phone || item.display_code)} · ${escapeHtml(item.last_message || "Nessun messaggio")}</p>
         </div>
         <div>
           <span class="badge ${item.handover_active ? "warn" : ""}">${item.handover_active ? "Operatrice" : "Bot attivo"}</span>
@@ -701,8 +703,10 @@ function mount() {
   root.querySelectorAll(".tabs button").forEach((button) => {
     button.addEventListener("click", async () => {
       state.tab = button.dataset.tab;
+      state.error = "";
       syncTabs();
       showPanels();
+      showError();
       await loadAll();
     });
   });

@@ -9,6 +9,9 @@ def test_demo_inbound_and_history(client):
     assert listed.status_code == 200
     phones = [item["phone"] for item in listed.json()]
     assert "393331234567" in phones
+    match = next(item for item in listed.json() if item["phone"] == "393331234567")
+    assert match["client_name"] == "Demo"
+    assert match["profile_name"] == "Demo"
 
 
 def test_services_and_slots_endpoints(client):

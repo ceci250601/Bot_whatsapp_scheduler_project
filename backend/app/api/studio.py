@@ -331,7 +331,7 @@ def list_conversations(db: Session = Depends(get_db)) -> list[ConversationOut]:
             client_name = live_name or item.display_code
             profile_name = live_name
         else:
-            client_name = item.client_name
+            client_name = item.client_name or item.profile_name
             profile_name = item.profile_name
         result.append(
             ConversationOut(
@@ -378,7 +378,11 @@ def toggle_handover(phone: str, payload: HandoverIn, db: Session = Depends(get_d
         lookup_id=conversation.phone,
         display_code=conversation.display_code,
         profile_name="" if privacy_enabled() else conversation.profile_name,
-        client_name=conversation.display_code if privacy_enabled() else conversation.client_name,
+        client_name=(
+            conversation.display_code
+            if privacy_enabled()
+            else (conversation.client_name or conversation.profile_name)
+        ),
         state=conversation.state,
         handover_active=conversation.handover_active,
         updated_at=conversation.updated_at,
