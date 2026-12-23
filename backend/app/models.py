@@ -64,7 +64,11 @@ class Appointment(Base):
     display_code: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     client_name: Mapped[str] = mapped_column(String(120), nullable=False)
     google_event_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    service_id: Mapped[int] = mapped_column(ForeignKey("services.id"), nullable=False)
+    service_id: Mapped[int | None] = mapped_column(
+        ForeignKey("services.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    service_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     start_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True, nullable=False)
     end_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="confirmed", index=True, nullable=False)
@@ -72,7 +76,7 @@ class Appointment(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow, nullable=False)
 
-    service: Mapped[Service] = relationship(back_populates="appointments")
+    service: Mapped[Service | None] = relationship(back_populates="appointments")
 
 
 class Conversation(Base):

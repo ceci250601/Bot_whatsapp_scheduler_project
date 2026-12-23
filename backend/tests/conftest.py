@@ -91,6 +91,7 @@ def make_appointment(db: Session, service: Service, start: datetime, phone: str 
         display_code=display_code_for_hash(hash_phone(phone)),
         client_name="Maria Rossi",
         service_id=service.id,
+        service_name=service.name,
         start_at=start,
         end_at=start + timedelta(minutes=service.duration_minutes),
         status="confirmed",

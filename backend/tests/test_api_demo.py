@@ -19,6 +19,35 @@ def test_services_and_slots_endpoints(client):
     assert isinstance(slots.json(), list)
 
 
+def test_create_deactivate_and_reactivate_service(client):
+    created = client.post(
+        "/api/services",
+        json={
+            "name": "Massaggio craniale",
+            "short_name": "Craniale",
+            "duration_minutes": 30,
+            "description": "Trattamento breve.",
+            "active": True,
+        },
+    )
+    assert created.status_code == 200
+    service = created.json()
+    deactivated = client.patch(
+        f"/api/services/{service['id']}",
+        json={**service, "active": False},
+    )
+    assert deactivated.status_code == 200
+    assert deactivated.json()["active"] is False
+    listed = client.get("/api/services").json()
+    stored = next(item for item in listed if item["id"] == service["id"])
+    assert stored["active"] is False
+    reactivated = client.patch(
+        f"/api/services/{service['id']}",
+        json={**stored, "active": True},
+    )
+    assert reactivated.json()["active"] is True
+
+
 def test_handover_toggle_endpoint(client):
     client.post("/api/demo/inbound", json={"phone": "393339998887", "interactive_id": "menu_handover"})
     paused = client.post("/api/conversations/393339998887/handover", json={"active": True})

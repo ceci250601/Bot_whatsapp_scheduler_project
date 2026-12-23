@@ -1,6 +1,8 @@
+from calendar import monthrange
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import get_settings
@@ -41,8 +43,27 @@ def _public_phone(item_phone: str, display_code: str) -> str:
     return item_phone
 
 
+def _parse_month(value: str) -> tuple[date, date]:
+    try:
+        year_str, month_str = value.split("-", 1)
+        year = int(year_str)
+        month = int(month_str)
+        start = date(year, month, 1)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Il mese deve essere nel formato AAAA-MM") from exc
+    last_day = monthrange(year, month)[1]
+    return start, date(year, month, last_day)
+
+
+def _appointment_service_label(item: Appointment) -> tuple[str, int]:
+    if item.service is not None:
+        return item.service.name, item.service.duration_minutes
+    return item.service_name or "Servizio eliminato", 0
+
+
 def _appointment_out(item: Appointment) -> AppointmentOut:
     display = item.display_code or item.client_name
+    service_name, duration_minutes = _appointment_service_label(item)
     return AppointmentOut(
         id=item.id,
         phone=_public_phone(item.phone, display),
@@ -51,13 +72,32 @@ def _appointment_out(item: Appointment) -> AppointmentOut:
         lookup_id=item.phone,
         google_event_id=item.google_event_id,
         service_id=item.service_id,
-        service_name=item.service.name,
-        duration_minutes=item.service.duration_minutes,
+        service_name=service_name,
+        duration_minutes=duration_minutes,
         start_at=ensure_aware(item.start_at),
         end_at=ensure_aware(item.end_at),
         status=item.status,
         notes="" if privacy_enabled() else item.notes,
     )
+
+
+def _range_bounds(
+    *,
+    day: date | None,
+    from_day: date | None,
+    to_day: date | None,
+    month: str | None,
+) -> tuple[datetime | None, datetime | None]:
+    if month:
+        from_day, to_day = _parse_month(month)
+    elif day:
+        from_day = day
+        to_day = day
+    start = combine_local(from_day, datetime.min.time()) if from_day else None
+    end = combine_local(to_day, datetime.min.time()) + timedelta(days=1) if to_day else None
+    if start and end and end <= start:
+        raise HTTPException(status_code=400, detail="L'intervallo di date non è valido")
+    return start, end
 
 
 @router.get("/settings", response_model=SettingsOut)
@@ -76,7 +116,6 @@ def read_settings() -> SettingsOut:
 
 @router.get("/services", response_model=list[ServiceOut])
 def list_services(db: Session = Depends(get_db)) -> list[Service]:
-    seed_if_empty(db)
     return db.query(Service).order_by(Service.id).all()
 
 
@@ -99,6 +138,52 @@ def update_service(service_id: int, payload: ServiceIn, db: Session = Depends(ge
     db.commit()
     db.refresh(service)
     return service
+
+
+@router.delete("/services/{service_id}", status_code=204)
+def delete_service(service_id: int, db: Session = Depends(get_db)) -> Response:
+    service = db.get(Service, service_id)
+    if service is None:
+        raise HTTPException(status_code=404, detail="Servizio non trovato")
+
+    now = now_local()
+    future_confirmed = (
+        db.query(Appointment)
+        .filter(
+            Appointment.service_id == service.id,
+            Appointment.status == "confirmed",
+            Appointment.start_at >= now,
+        )
+        .count()
+    )
+    if future_confirmed:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Impossibile eliminare il servizio: ci sono appuntamenti confermati futuri. "
+                "Annullali oppure disattiva il servizio. L'eliminazione è definitiva."
+            ),
+        )
+
+    linked = db.query(Appointment).filter(Appointment.service_id == service.id).all()
+    for appointment in linked:
+        if not appointment.service_name:
+            appointment.service_name = service.name
+        appointment.service_id = None
+
+    try:
+        db.delete(service)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Impossibile eliminare il servizio perché è ancora collegato ad appuntamenti. "
+                "Disattivalo oppure annulla gli appuntamenti futuri."
+            ),
+        ) from exc
+    return Response(status_code=204)
 
 
 @router.get("/working-hours", response_model=list[WorkingHourOut])
@@ -145,6 +230,9 @@ def list_appointments(
     phone: str | None = None,
     status: str | None = Query(default="confirmed"),
     day: date | None = None,
+    from_day: date | None = None,
+    to_day: date | None = None,
+    month: str | None = Query(default=None, description="Mese nel formato AAAA-MM"),
     db: Session = Depends(get_db),
 ) -> list[AppointmentOut]:
     query = db.query(Appointment).options(joinedload(Appointment.service))
@@ -152,10 +240,11 @@ def list_appointments(
         query = query.filter(Appointment.phone == storage_key(phone))
     if status:
         query = query.filter(Appointment.status == status)
-    if day:
-        start = combine_local(day, datetime.min.time())
-        end = start + timedelta(days=1)
-        query = query.filter(Appointment.start_at >= start, Appointment.start_at < end)
+    start, end = _range_bounds(day=day, from_day=from_day, to_day=to_day, month=month)
+    if start:
+        query = query.filter(Appointment.start_at >= start)
+    if end:
+        query = query.filter(Appointment.start_at < end)
     rows = query.order_by(Appointment.start_at).all()
     return [_appointment_out(item) for item in rows]
 
@@ -319,11 +408,22 @@ def demo_operator(phone: str, payload: OperatorMessageIn, db: Session = Depends(
 
 
 @router.get("/agenda")
-def agenda_snapshot(day: date | None = None, db: Session = Depends(get_db)) -> dict:
+def agenda_snapshot(
+    day: date | None = None,
+    month: str | None = Query(default=None, description="Mese nel formato AAAA-MM"),
+    db: Session = Depends(get_db),
+) -> dict:
     seed_if_empty(db)
-    day = day or now_local().date()
-    start = combine_local(day, datetime.min.time())
-    end = start + timedelta(days=1)
+    if month:
+        from_day, to_day = _parse_month(month)
+        start = combine_local(from_day, datetime.min.time())
+        end = combine_local(to_day, datetime.min.time()) + timedelta(days=1)
+        period = {"month": month, "from_day": from_day.isoformat(), "to_day": to_day.isoformat()}
+    else:
+        day = day or now_local().date()
+        start = combine_local(day, datetime.min.time())
+        end = start + timedelta(days=1)
+        period = {"day": day.isoformat()}
     appointments = (
         db.query(Appointment)
         .options(joinedload(Appointment.service))
@@ -334,7 +434,7 @@ def agenda_snapshot(day: date | None = None, db: Session = Depends(get_db)) -> d
     services = db.query(Service).order_by(Service.id).all()
     hours = db.query(WorkingHour).order_by(WorkingHour.weekday, WorkingHour.start_time).all()
     return {
-        "day": day.isoformat(),
+        **period,
         "timezone": str(tz()),
         "appointments": [_appointment_out(item).model_dump(mode="json") for item in appointments],
         "services": [ServiceOut.model_validate(item).model_dump() for item in services],

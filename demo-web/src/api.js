@@ -11,7 +11,7 @@ async function request(path, options = {}) {
     } catch {
       detail = await response.text();
     }
-    throw new Error(detail);
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
   if (response.status === 204) return null;
   return response.json();
@@ -20,8 +20,11 @@ async function request(path, options = {}) {
 export const api = {
   settings: () => request("/api/settings"),
   services: () => request("/api/services"),
+  createService: (payload) =>
+    request("/api/services", { method: "POST", body: JSON.stringify(payload) }),
   updateService: (id, payload) =>
     request(`/api/services/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteService: (id) => request(`/api/services/${id}`, { method: "DELETE" }),
   hours: () => request("/api/working-hours"),
   saveHours: (payload) =>
     request("/api/working-hours", { method: "PUT", body: JSON.stringify(payload) }),
@@ -32,6 +35,14 @@ export const api = {
     });
     const suffix = query.toString() ? `?${query.toString()}` : "";
     return request(`/api/appointments${suffix}`);
+  },
+  agenda: (params = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== "") query.set(key, value);
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request(`/api/agenda${suffix}`);
   },
   cancelAppointment: (id) => request(`/api/appointments/${id}/cancel`, { method: "POST" }),
   slots: (serviceId, day) => request(`/api/slots?service_id=${serviceId}&day=${day}`),

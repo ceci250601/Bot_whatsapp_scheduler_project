@@ -45,7 +45,7 @@ class AppointmentOut(BaseModel):
     display_code: str = ""
     lookup_id: str = ""
     google_event_id: str | None = None
-    service_id: int
+    service_id: int | None = None
     service_name: str
     duration_minutes: int
     start_at: datetime
