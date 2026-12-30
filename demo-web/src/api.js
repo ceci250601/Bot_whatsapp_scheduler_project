@@ -61,11 +61,15 @@ export const api = {
   },
   createAppointment: (payload) =>
     request("/api/appointments", { method: "POST", body: JSON.stringify(payload) }),
+  updateAppointment: (id, payload) =>
+    request(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteAppointment: (id) => request(`/api/appointments/${id}`, { method: "DELETE" }),
   cancelAppointment: (id) => request(`/api/appointments/${id}/cancel`, { method: "POST" }),
   slots: (serviceId, day) => request(`/api/slots?service_id=${serviceId}&day=${day}`),
-  availability: (serviceId, day, startAt) => {
+  availability: (serviceId, day, startAt, excludeAppointmentId) => {
     const query = new URLSearchParams({ service_id: String(serviceId), day });
     if (startAt) query.set("start_at", startAt);
+    if (excludeAppointmentId) query.set("exclude_appointment_id", String(excludeAppointmentId));
     return request(`/api/availability?${query.toString()}`);
   },
   conversations: () => request("/api/conversations"),

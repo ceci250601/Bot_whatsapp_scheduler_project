@@ -1,5 +1,6 @@
 import "./styles.css";
 import { api } from "./api.js";
+import { bindTime24, isTime24, normalizeTime24, readTime24, time24FieldHtml } from "./time24.js";
 
 const WEEKDAYS = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
 const WEEKDAYS_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -83,24 +84,40 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;");
 }
 
+const TIME_FORMAT_24H = {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+  hourCycle: "h23",
+  timeZone: "Europe/Rome",
+};
+
 function formatWhen(iso) {
   const date = new Date(iso);
   return new Intl.DateTimeFormat("it-IT", {
     weekday: "short",
     day: "numeric",
     month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Rome",
+    ...TIME_FORMAT_24H,
   }).format(date);
 }
 
 function formatTime(iso) {
-  return new Intl.DateTimeFormat("it-IT", {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Rome",
-  }).format(new Date(iso));
+  return new Intl.DateTimeFormat("it-IT", TIME_FORMAT_24H).format(new Date(iso));
+}
+
+function romeClock(iso) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Rome",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(new Date(iso))
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.hour}:${parts.minute}`;
 }
 
 function appendLinkedText(parent, text) {
@@ -169,6 +186,8 @@ function defaultAppointmentServiceId() {
 function emptyAppointmentForm() {
   return {
     open: true,
+    mode: "create",
+    appointmentId: null,
     serviceId: defaultAppointmentServiceId(),
     day: state.selectedDay,
     startTime: "",
@@ -176,12 +195,22 @@ function emptyAppointmentForm() {
     clientName: "",
     phone: "",
     notes: "",
+    originalName: "",
+    originalPhone: "",
     availability: null,
     error: "",
     loadingAvailability: false,
     submitting: false,
     shouldFocus: true,
   };
+}
+
+function appointmentFormPrivacyHint() {
+  if (!state.settings?.privacy_minimal_db) return "";
+  if (state.settings?.google_calendar_enabled) {
+    return "Privacy attiva: nome e telefono non restano sul database. In modifica, se Google Calendar è attivo, i nuovi dati aggiornano l'evento; le note non si possono conservare. Lascia il telefono vuoto per non cambiarlo.";
+  }
+  return "Privacy attiva: nome, telefono e note non restano sul server. Puoi comunque cambiare servizio, giorno e orario. Per aggiornare nome o telefono attiva Google Calendar, oppure disattiva PRIVACY_MINIMAL_DB. Lascia il telefono vuoto per non cambiarlo.";
 }
 
 function romeLocalIso(day, time) {
@@ -262,6 +291,23 @@ function appointmentSavedNotice(created = {}) {
 
 function appointmentFormReminderHint() {
   return `Non invia un WhatsApp di conferma. ${automaticReminderHint()} ${manualReminderHint()}`;
+}
+
+function appointmentUpdatedNotice(updated = {}) {
+  const base = "Appuntamento aggiornato. Nessun messaggio WhatsApp è stato inviato.";
+  if (state.settings?.reminders_enabled === false || updated.reminder_status === "disabled") {
+    return `${base} I promemoria automatici sono disattivati. ${manualReminderHint()}`;
+  }
+  if (updated.reminder_sent_at || updated.reminder_status === "sent") {
+    return `${base} Il promemoria è stato inviato subito, perché l'orario previsto era già passato. ${manualReminderHint()}`;
+  }
+  if (updated.reminder_status === "due_now") {
+    return `${base} Il promemoria è in scadenza e parte subito. ${manualReminderHint()}`;
+  }
+  if (updated.reminder_trigger_at) {
+    return `${base} Il promemoria è programmato per ${formatWhen(updated.reminder_trigger_at)}. ${manualReminderHint()}`;
+  }
+  return `${base} ${automaticReminderHint()} ${manualReminderHint()}`;
 }
 
 function sendRemindersTitle() {
@@ -498,13 +544,14 @@ function renderAgenda(body) {
           <p>${formatWhen(item.start_at)} · ${escapeHtml(state.settings?.privacy_minimal_db ? (item.display_code || item.phone) : (item.phone || item.display_code))}</p>
           ${reminderBadge}
         </div>
-        <button class="danger" type="button">Annulla</button>
+        <div class="item-actions">
+          <button class="ghost" type="button" data-action="edit">Modifica</button>
+          <button class="danger" type="button" data-action="delete">Elimina</button>
+        </div>
       </article>
     `);
-    card.querySelector("button").addEventListener("click", async () => {
-      await api.cancelAppointment(item.id);
-      await loadAll();
-    });
+    card.querySelector("[data-action=edit]").addEventListener("click", () => openAppointmentEdit(item));
+    card.querySelector("[data-action=delete]").addEventListener("click", () => deleteAgendaAppointment(item));
     list.append(card);
   }
 }
@@ -517,7 +564,12 @@ async function loadAppointmentAvailability({ keepError = false } = {}) {
   form.startAt = form.startTime ? romeLocalIso(form.day, form.startTime) : "";
   paintAppointmentAvailability();
   try {
-    form.availability = await api.availability(form.serviceId, form.day, form.startAt || undefined);
+    form.availability = await api.availability(
+      form.serviceId,
+      form.day,
+      form.startAt || undefined,
+      form.appointmentId || undefined,
+    );
   } catch (error) {
     form.availability = null;
     form.error = error.message;
@@ -532,6 +584,43 @@ async function openAppointmentForm() {
   state.appointmentForm = emptyAppointmentForm();
   renderAppointmentForm();
   await loadAppointmentAvailability();
+}
+
+async function openAppointmentEdit(item) {
+  state.agendaNotice = "";
+  const privacy = Boolean(state.settings?.privacy_minimal_db);
+  state.appointmentForm = {
+    ...emptyAppointmentForm(),
+    mode: "edit",
+    appointmentId: item.id,
+    serviceId: item.service_id || defaultAppointmentServiceId(),
+    day: romeDay(item.start_at),
+    startTime: romeClock(item.start_at),
+    startAt: item.start_at,
+    clientName: item.client_name || "",
+    phone: privacy ? "" : item.phone || "",
+    notes: item.notes || "",
+    originalName: item.client_name || "",
+    originalPhone: privacy ? "" : item.phone || "",
+  };
+  renderAppointmentForm();
+  await loadAppointmentAvailability();
+}
+
+async function deleteAgendaAppointment(item) {
+  const when = formatWhen(item.start_at);
+  const confirmed = window.confirm(
+    `Eliminare definitivamente l'appuntamento di ${clientLabel(item)} (${item.service_name}, ${when})?\n\nL'operazione è irreversibile: l'appuntamento verrà rimosso dall'agenda, il timer del promemoria verrà cancellato e, se Google Calendar è attivo, verrà eliminato anche l'evento collegato. Non verrà inviato alcun messaggio WhatsApp alla cliente.`,
+  );
+  if (!confirmed) return;
+  try {
+    await api.deleteAppointment(item.id);
+    state.agendaNotice = "Appuntamento eliminato in modo definitivo. Nessun messaggio WhatsApp è stato inviato.";
+    await loadAll();
+  } catch (error) {
+    state.error = error.message;
+    showError();
+  }
 }
 
 function closeAppointmentForm() {
@@ -603,17 +692,20 @@ function renderAppointmentForm() {
   if (!form?.open || state.tab !== "agenda") return;
 
   const services = activeServices();
+  const editing = form.mode === "edit";
   const privacyNote = state.settings?.privacy_minimal_db
     ? "Con la privacy attiva il nome e il telefono non restano in chiaro sul server: in agenda compare il codice Cliente #XXXX, oppure il nome letto da Google Calendar se è attivo."
     : "Nome e telefono restano visibili in agenda.";
+  const editPrivacyHint = editing ? appointmentFormPrivacyHint() : "";
+  const phoneRequired = !(editing && state.settings?.privacy_minimal_db);
   const modal = el(`
     <div class="modal-backdrop" id="appointment-modal" role="presentation">
       <div class="modal-card appointment-modal" role="dialog" aria-modal="true" aria-labelledby="appointment-form-title">
         <div class="modal-header">
-          <h2 id="appointment-form-title">Nuovo appuntamento</h2>
+          <h2 id="appointment-form-title">${editing ? "Modifica appuntamento" : "Nuovo appuntamento"}</h2>
           <button class="ghost" id="appointment-form-close" type="button">Chiudi</button>
         </div>
-        <p class="hint">Per prenotazioni prese al telefono o in studio. Puoi scegliere qualsiasi orario: il controllo usa la durata del servizio. ${escapeHtml(appointmentFormReminderHint())} ${escapeHtml(privacyNote)}</p>
+        <p class="hint">${editing ? "Aggiorna servizio, giorno, orario o dati della cliente. Il controllo di disponibilità esclude questo appuntamento." : "Per prenotazioni prese al telefono o in studio. Puoi scegliere qualsiasi orario: il controllo usa la durata del servizio."} ${escapeHtml(appointmentFormReminderHint())} ${escapeHtml(privacyNote)} ${escapeHtml(editPrivacyHint)}</p>
         <form class="appointment-form" id="appointment-form">
           <label>
             Servizio
@@ -624,8 +716,8 @@ function renderAppointmentForm() {
             <input name="day" type="date" required value="${escapeHtml(form.day)}" />
           </label>
           <label>
-            Orario di inizio
-            <input name="start_time" type="time" step="60" required value="${escapeHtml(form.startTime)}" />
+            Orario di inizio (24 ore)
+            ${time24FieldHtml({ name: "start_time", value: form.startTime, required: true, hourLabel: "Ora di inizio (00–23)", minuteLabel: "Minuti di inizio (00–59)" })}
           </label>
           <div class="full availability-panel" id="appointment-availability"></div>
           <label>
@@ -634,7 +726,7 @@ function renderAppointmentForm() {
           </label>
           <label>
             Telefono
-            <input name="phone" required value="${escapeHtml(form.phone)}" placeholder="+39 333 1234567" inputmode="tel" autocomplete="tel" />
+            <input name="phone" ${phoneRequired ? "required" : ""} value="${escapeHtml(form.phone)}" placeholder="${phoneRequired ? "+39 333 1234567" : "Lascia vuoto per non modificare"}" inputmode="tel" autocomplete="tel" />
           </label>
           <label class="full">
             Note (facoltative)
@@ -643,7 +735,7 @@ function renderAppointmentForm() {
           <p class="error full" id="appointment-form-error">${escapeHtml(form.error)}</p>
           <div class="modal-actions">
             <button class="ghost" id="appointment-form-cancel" type="button">Annulla</button>
-            <button class="primary" type="submit" ${form.submitting ? "disabled" : ""}>${form.submitting ? "Salvataggio…" : "Salva appuntamento"}</button>
+            <button class="primary" type="submit" ${form.submitting ? "disabled" : ""}>${form.submitting ? "Salvataggio…" : editing ? "Salva modifiche" : "Salva appuntamento"}</button>
           </div>
         </form>
       </div>
@@ -662,18 +754,23 @@ function renderAppointmentForm() {
     }
   }
 
-  const timeInput = modal.querySelector("input[name=start_time]");
+  const timeField = modal.querySelector("[data-time24]");
   paintAppointmentAvailability();
 
   const syncFields = () => {
     form.serviceId = Number(serviceSelect.value) || null;
     form.day = modal.querySelector("input[name=day]").value;
-    form.startTime = timeInput.value;
+    form.startTime = readTime24(timeField);
     form.startAt = form.startTime ? romeLocalIso(form.day, form.startTime) : "";
     form.clientName = modal.querySelector("input[name=client_name]").value;
     form.phone = modal.querySelector("input[name=phone]").value;
     form.notes = modal.querySelector("textarea[name=notes]").value;
   };
+
+  bindTime24(timeField, async () => {
+    syncFields();
+    await loadAppointmentAvailability();
+  });
 
   modal.querySelector("#appointment-form-close").addEventListener("click", closeAppointmentForm);
   modal.querySelector("#appointment-form-cancel").addEventListener("click", closeAppointmentForm);
@@ -688,14 +785,6 @@ function renderAppointmentForm() {
     await loadAppointmentAvailability();
   });
   modal.querySelector("input[name=day]").addEventListener("change", async () => {
-    syncFields();
-    await loadAppointmentAvailability();
-  });
-  timeInput.addEventListener("input", async () => {
-    syncFields();
-    await loadAppointmentAvailability();
-  });
-  timeInput.addEventListener("change", async () => {
     syncFields();
     await loadAppointmentAvailability();
   });
@@ -725,8 +814,8 @@ async function submitAppointmentForm() {
     renderAppointmentForm();
     return;
   }
-  if (!form.startTime || !form.startAt) {
-    form.error = "Scegli un orario di inizio.";
+  if (!form.startTime || !isTime24(form.startTime) || !form.startAt) {
+    form.error = "Scegli un orario di inizio nel formato 24 ore (HH:MM).";
     renderAppointmentForm();
     return;
   }
@@ -740,7 +829,9 @@ async function submitAppointmentForm() {
     renderAppointmentForm();
     return;
   }
-  if (!normalizeItalianMobile(form.phone)) {
+  const phoneValue = String(form.phone || "").trim();
+  const phoneOptional = form.mode === "edit" && state.settings?.privacy_minimal_db && !phoneValue;
+  if (!phoneOptional && !normalizeItalianMobile(phoneValue)) {
     form.error = "Numero di telefono non valido. Inserisci un cellulare italiano, con o senza +39.";
     renderAppointmentForm();
     return;
@@ -748,19 +839,24 @@ async function submitAppointmentForm() {
   form.submitting = true;
   renderAppointmentForm();
   try {
-    const created = await api.createAppointment({
-      phone: form.phone.trim(),
+    const payload = {
+      phone: phoneValue,
       client_name: form.clientName.trim(),
       service_id: form.serviceId,
       start_at: form.startAt,
       notes: form.notes.trim(),
-    });
-    const createdDay = romeDay(created.start_at);
-    state.selectedDay = createdDay;
-    state.day = createdDay;
-    state.calendarMonth = monthKey(createdDay);
+    };
+    const saved = form.mode === "edit"
+      ? await api.updateAppointment(form.appointmentId, payload)
+      : await api.createAppointment(payload);
+    const savedDay = romeDay(saved.start_at);
+    state.selectedDay = savedDay;
+    state.day = savedDay;
+    state.calendarMonth = monthKey(savedDay);
     state.appointmentForm = null;
-    state.agendaNotice = appointmentSavedNotice(created);
+    state.agendaNotice = form.mode === "edit"
+      ? appointmentUpdatedNotice(saved)
+      : appointmentSavedNotice(saved);
     await loadAll();
   } catch (error) {
     form.submitting = false;
@@ -893,7 +989,7 @@ function renderDashboard() {
 
   if (state.tab === "hours") {
     body.innerHTML = `
-      <p class="empty">Gli orari guidano il calcolo degli slot. Salva per applicarli al bot.</p>
+      <p class="empty">Gli orari guidano il calcolo degli slot. Inseriscili in formato 24 ore (HH:MM). Salva per applicarli al bot.</p>
       <div class="hours-grid" id="hours-list"></div>
       <div class="dash-toolbar" style="margin-top:12px">
         <button class="ghost" id="add-hour" type="button">Aggiungi fascia</button>
@@ -907,16 +1003,17 @@ function renderDashboard() {
       draft.forEach((item, index) => {
         const row = el(`
           <div class="hour-row">
-            <select>${WEEKDAYS.map((label, weekday) => `<option value="${weekday}" ${weekday === item.weekday ? "selected" : ""}>${label}</option>`).join("")}</select>
-            <input type="time" value="${String(item.start_time).slice(0, 5)}" />
-            <input type="time" value="${String(item.end_time).slice(0, 5)}" />
+            <select class="hour-weekday">${WEEKDAYS.map((label, weekday) => `<option value="${weekday}" ${weekday === item.weekday ? "selected" : ""}>${label}</option>`).join("")}</select>
+            ${time24FieldHtml({ value: normalizeTime24(item.start_time), required: true, hourLabel: "Ora di inizio fascia (00–23)", minuteLabel: "Minuti di inizio fascia (00–59)" })}
+            ${time24FieldHtml({ value: normalizeTime24(item.end_time), required: true, hourLabel: "Ora di fine fascia (00–23)", minuteLabel: "Minuti di fine fascia (00–59)" })}
             <button class="danger" type="button">Rimuovi</button>
           </div>
         `);
-        const [weekday, start, end] = row.querySelectorAll("select, input");
+        const weekday = row.querySelector(".hour-weekday");
+        const [startField, endField] = row.querySelectorAll("[data-time24]");
         weekday.addEventListener("change", () => { draft[index].weekday = Number(weekday.value); });
-        start.addEventListener("change", () => { draft[index].start_time = start.value; });
-        end.addEventListener("change", () => { draft[index].end_time = end.value; });
+        bindTime24(startField, (value) => { if (value) draft[index].start_time = value; });
+        bindTime24(endField, (value) => { if (value) draft[index].end_time = value; });
         row.querySelector("button").addEventListener("click", () => {
           draft.splice(index, 1);
           draw();
@@ -930,12 +1027,30 @@ function renderDashboard() {
       draw();
     });
     body.querySelector("#save-hours").addEventListener("click", async () => {
-      await api.saveHours(draft.map((item) => ({
-        weekday: item.weekday,
-        start_time: String(item.start_time).slice(0, 5),
-        end_time: String(item.end_time).slice(0, 5),
-      })));
-      await loadAll();
+      const payload = [];
+      for (const item of draft) {
+        const start = normalizeTime24(item.start_time);
+        const end = normalizeTime24(item.end_time);
+        if (!isTime24(start) || !isTime24(end)) {
+          state.error = "Inserisci gli orari nel formato 24 ore (HH:MM).";
+          showError();
+          return;
+        }
+        if (end <= start) {
+          state.error = "L'orario di fine deve essere dopo l'inizio.";
+          showError();
+          return;
+        }
+        payload.push({ weekday: item.weekday, start_time: start, end_time: end });
+      }
+      try {
+        state.error = "";
+        await api.saveHours(payload);
+        await loadAll();
+      } catch (error) {
+        state.error = error.message;
+        showError();
+      }
     });
     return;
   }

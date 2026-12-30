@@ -17,11 +17,19 @@ from app.privacy import display_code_for_hash, hash_phone, privacy_enabled, stor
 from app.reminder_scheduler import reminder_plan
 from app.reminders import run_due_reminders
 from app.scheduling.availability import as_local, day_availability
-from app.scheduling.booking import BookingError, cancel_appointment, create_appointment, reschedule_appointment
+from app.scheduling.booking import (
+    BookingError,
+    cancel_appointment,
+    create_appointment,
+    delete_appointment,
+    reschedule_appointment,
+    update_staff_appointment,
+)
 from app.scheduling.slots import available_slots
 from app.schemas import (
     AppointmentCreate,
     AppointmentOut,
+    AppointmentUpdate,
     AvailabilityCheckOut,
     AvailabilityOut,
     ConversationOut,
@@ -259,6 +267,7 @@ def read_availability(
     service_id: int,
     day: date,
     start_at: datetime | None = None,
+    exclude_appointment_id: int | None = None,
     db: Session = Depends(get_db),
 ) -> AvailabilityOut:
     service = db.get(Service, service_id)
@@ -270,6 +279,7 @@ def read_availability(
             service,
             day,
             start_at=as_local(start_at) if start_at is not None else None,
+            exclude_appointment_id=exclude_appointment_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -355,6 +365,51 @@ def create_appointment_api(payload: AppointmentCreate, db: Session = Depends(get
     appointment = db.query(Appointment).options(joinedload(Appointment.service)).filter_by(id=appointment.id).one()
     live_names = live_names_by_event_id([appointment])
     return _appointment_out(appointment, live_name_for_appointment(appointment, live_names))
+
+
+def _appointment_response(db: Session, appointment_id: int) -> AppointmentOut:
+    appointment = db.query(Appointment).options(joinedload(Appointment.service)).filter_by(id=appointment_id).one()
+    live_names = live_names_by_event_id([appointment])
+    return _appointment_out(appointment, live_name_for_appointment(appointment, live_names))
+
+
+def _booking_http_error(exc: BookingError | ValueError) -> HTTPException:
+    message = str(exc)
+    lowered = message.lower()
+    status = 409 if "occupato" in lowered or "sovrappone" in lowered else 400
+    if "non trovato" in lowered:
+        status = 404
+    return HTTPException(status_code=status, detail=message)
+
+
+@router.patch("/appointments/{appointment_id}", response_model=AppointmentOut)
+def update_appointment_api(
+    appointment_id: int,
+    payload: AppointmentUpdate,
+    db: Session = Depends(get_db),
+) -> AppointmentOut:
+    try:
+        update_staff_appointment(
+            db,
+            appointment_id,
+            phone=payload.phone,
+            client_name=payload.client_name,
+            service_id=payload.service_id,
+            start_at=as_local(payload.start_at) if payload.start_at is not None else None,
+            notes=payload.notes,
+        )
+    except (BookingError, ValueError) as exc:
+        raise _booking_http_error(exc) from exc
+    return _appointment_response(db, appointment_id)
+
+
+@router.delete("/appointments/{appointment_id}", status_code=204)
+def delete_appointment_api(appointment_id: int, db: Session = Depends(get_db)) -> Response:
+    try:
+        delete_appointment(db, appointment_id)
+    except BookingError as exc:
+        raise _booking_http_error(exc) from exc
+    return Response(status_code=204)
 
 
 @router.post("/appointments/{appointment_id}/cancel", response_model=AppointmentOut)

@@ -125,12 +125,27 @@ button { cursor: pointer; }
   background: #f7f3ea;
   border-bottom: 1px solid var(--line);
 }
-.sim-controls input, .composer input, .operator-box input, .dash-toolbar input, .dash-toolbar select, .service-form input, .appointment-form input, .appointment-form select, .appointment-form textarea {
+.sim-controls input, .composer input, .operator-box input, .dash-toolbar input, .dash-toolbar select, .service-form input, .appointment-form input, .appointment-form select, .appointment-form textarea, .hour-row select, .time24 select {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 10px 12px;
   background: white;
+}
+.time24 {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, 1fr) auto minmax(4.5rem, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+.time24-sep {
+  font-weight: 700;
+  color: var(--leaf-dark);
+}
+.time24 select {
+  min-width: 4.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .chat {
@@ -326,7 +341,7 @@ button { cursor: pointer; }
   gap: 8px;
   align-items: center;
 }
-.hour-row { grid-template-columns: 140px 1fr 1fr auto; }
+.hour-row { grid-template-columns: 140px minmax(150px, 1fr) minmax(150px, 1fr) auto; }
 .service-form {
   grid-template-columns: 1.4fr 1fr 110px 1.4fr auto;
   margin-bottom: 16px;
@@ -474,6 +489,10 @@ button { cursor: pointer; }
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  background: var(--card);
 }
 #appointment-form-error:empty { display: none; }
 
@@ -481,6 +500,8 @@ button { cursor: pointer; }
   .layout { height: auto; min-height: calc(100vh - 180px); }
   .phone, .dashboard { min-height: 720px; }
   .hour-row, .service-form, .appointment-form, .day-occupancy { grid-template-columns: 1fr; }
+  .item { align-items: flex-start; flex-direction: column; }
+  .item-actions { width: 100%; }
   .slot-picker { max-height: 148px; }
   .modal-card { padding: 14px; }
   .calendar-cell, .calendar-cell.empty-cell { min-height: 84px; }

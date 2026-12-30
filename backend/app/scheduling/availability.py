@@ -95,12 +95,16 @@ def occupied_intervals(
         .order_by(Appointment.start_at)
         .all()
     )
+    excluded_event_ids: set[str] = set()
     if exclude_appointment_id is not None:
+        excluded = next((item for item in appointments if item.id == exclude_appointment_id), None)
+        if excluded is not None and excluded.google_event_id:
+            excluded_event_ids.add(excluded.google_event_id)
         appointments = [item for item in appointments if item.id != exclude_appointment_id]
 
     live_names = live_names_by_event_id(appointments, range_start=day_start, range_end=day_end)
     occupied: list[OccupiedInterval] = []
-    linked_event_ids: set[str] = set()
+    linked_event_ids: set[str] = set(excluded_event_ids)
     for appointment in appointments:
         start = ensure_aware(appointment.start_at)
         end = ensure_aware(appointment.end_at)
@@ -283,8 +287,9 @@ def day_availability(
     *,
     start_at: datetime | None = None,
     now: datetime | None = None,
+    exclude_appointment_id: int | None = None,
 ) -> dict:
-    occupied = occupied_intervals(db, day)
+    occupied = occupied_intervals(db, day, exclude_appointment_id=exclude_appointment_id)
     free = free_intervals(db, day, occupied, duration_minutes=service.duration_minutes)
     payload = {
         "day": day,
@@ -302,7 +307,13 @@ def day_availability(
         local_start = as_local(start_at)
         if local_start.date() != day:
             raise ValueError("L'orario selezionato non appartiene al giorno indicato.")
-        payload["check"] = check_staff_time(db, service, local_start, now=now)
+        payload["check"] = check_staff_time(
+            db,
+            service,
+            local_start,
+            now=now,
+            exclude_appointment_id=exclude_appointment_id,
+        )
     return payload
 
 

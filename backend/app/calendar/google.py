@@ -145,13 +145,26 @@ class GoogleCalendarClient:
             raise CalendarError("Evento Google Calendar non trovato.")
         return data
 
-    def update_event(self, event_id: str, *, start: datetime, end: datetime, summary: str | None = None) -> None:
+    def update_event(
+        self,
+        event_id: str,
+        *,
+        start: datetime,
+        end: datetime,
+        summary: str | None = None,
+        description: str | None = None,
+        phone: str | None = None,
+    ) -> None:
         body: dict = {
             "start": {"dateTime": ensure_aware(start).isoformat(), "timeZone": self.settings.timezone},
             "end": {"dateTime": ensure_aware(end).isoformat(), "timeZone": self.settings.timezone},
         }
         if summary:
             body["summary"] = summary
+        if description is not None:
+            body["description"] = description
+        if phone is not None:
+            body["extendedProperties"] = {"private": {"client_phone": phone}}
         self._request("PATCH", f"/calendars/{{calendarId}}/events/{event_id}", json=body)
 
     def delete_event(self, event_id: str) -> None:

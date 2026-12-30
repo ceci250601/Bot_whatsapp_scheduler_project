@@ -5,10 +5,11 @@ from sqlalchemy.orm import Session
 from app.calendar import CalendarError, get_calendar_client
 from app.config import get_settings
 from app.models import Appointment, Service
-from app.phones import normalize_phone
+from app.phones import normalize_italian_mobile, normalize_phone
 from app.privacy import (
     display_code_for_hash,
     hash_phone,
+    looks_like_hash,
     privacy_enabled,
     public_client_name,
     remember_session,
@@ -217,6 +218,204 @@ def reschedule_appointment(
     schedule_reminder_for_appointment(appointment, db=db, now=now)
     db.refresh(appointment)
     return appointment
+
+
+PRIVACY_PII_LIMITATION = (
+    "Con la privacy attiva nome, telefono e note non restano sul server. "
+    "Attiva Google Calendar per aggiornare nome e telefono sull'evento, "
+    "oppure disattiva PRIVACY_MINIMAL_DB per salvarli in agenda. Le note non si possono conservare."
+)
+
+
+def _calendar_phone(appointment: Appointment) -> str:
+    session = session_for(appointment.phone)
+    if session.phone:
+        return session.phone
+    if not privacy_enabled() and appointment.phone and not looks_like_hash(appointment.phone):
+        return appointment.phone
+    calendar = get_calendar_client()
+    if calendar is None or not appointment.google_event_id:
+        return ""
+    try:
+        event = calendar.get_event(appointment.google_event_id)
+    except CalendarError:
+        return ""
+    if isinstance(event, dict):
+        private = ((event.get("extendedProperties") or {}).get("private") or {})
+        return str(event.get("client_phone") or private.get("client_phone") or "")
+    return ""
+
+
+def _calendar_client_name(appointment: Appointment, fallback: str = "") -> str:
+    session = session_for(appointment.phone)
+    if session.client_name:
+        return session.client_name
+    if not privacy_enabled():
+        return appointment.client_name or fallback
+    calendar = get_calendar_client()
+    if calendar is not None and appointment.google_event_id:
+        try:
+            from app.calendar.names import client_name_from_event
+            from app.calendar.types import CalendarEvent
+
+            raw = calendar.get_event(appointment.google_event_id)
+            if isinstance(raw, dict) and "summary" in raw:
+                event = CalendarEvent(
+                    event_id=appointment.google_event_id,
+                    summary=str(raw.get("summary") or ""),
+                    description=str(raw.get("description") or ""),
+                    start=ensure_aware(appointment.start_at),
+                    end=ensure_aware(appointment.end_at),
+                )
+                name = client_name_from_event(event)
+                if name:
+                    return name
+        except CalendarError:
+            pass
+    return fallback or appointment.display_code or appointment.client_name
+
+
+def update_staff_appointment(
+    db: Session,
+    appointment_id: int,
+    *,
+    phone: str | None = None,
+    client_name: str | None = None,
+    service_id: int | None = None,
+    start_at: datetime | None = None,
+    notes: str | None = None,
+    now: datetime | None = None,
+) -> Appointment:
+    appointment = db.get(Appointment, appointment_id)
+    if appointment is None or appointment.status != "confirmed":
+        raise BookingError("Appuntamento non trovato o già annullato.")
+
+    now = now or now_local()
+    current_start = ensure_aware(appointment.start_at)
+    new_service_id = service_id if service_id is not None else appointment.service_id
+    service = _get_active_service(db, new_service_id)
+    new_start = as_local(start_at) if start_at is not None else current_start
+    schedule_changed = new_service_id != appointment.service_id or ensure_aware(new_start) != current_start
+
+    incoming_name = (client_name or "").strip() if client_name is not None else None
+    if incoming_name is not None and len(incoming_name) < 2:
+        raise BookingError("Inserisci un nome valido.")
+
+    incoming_phone = (phone or "").strip() if phone is not None else ""
+    real_phone = ""
+    phone_changed = False
+    if incoming_phone:
+        try:
+            real_phone = normalize_italian_mobile(incoming_phone)
+        except ValueError as exc:
+            raise BookingError(str(exc)) from exc
+        phone_changed = storage_key(real_phone) != appointment.phone
+    else:
+        real_phone = _calendar_phone(appointment)
+
+    current_name = _calendar_client_name(appointment)
+    name_changed = bool(incoming_name) and incoming_name != current_name and incoming_name != appointment.client_name
+    notes_changed = notes is not None and (notes or "") != (appointment.notes or "")
+    pii_changed = name_changed or phone_changed or (notes_changed and not privacy_enabled())
+    privacy_notes_attempt = privacy_enabled() and notes is not None and bool((notes or "").strip())
+
+    if privacy_enabled() and (pii_changed or privacy_notes_attempt) and get_calendar_client() is None:
+        if not schedule_changed:
+            raise BookingError(PRIVACY_PII_LIMITATION)
+
+    if schedule_changed:
+        try:
+            check = staff_start_is_available(
+                db,
+                service,
+                new_start,
+                now=now,
+                exclude_appointment_id=appointment.id,
+            )
+        except CalendarError as exc:
+            raise BookingError(exc.message) from exc
+        if not check.available:
+            raise BookingError(check.message)
+
+    resolved_name = incoming_name if name_changed else current_name
+    if not resolved_name:
+        resolved_name = appointment.display_code or appointment.client_name
+    resolved_phone = real_phone
+    if phone_changed:
+        remember_session(resolved_phone, client_name=resolved_name)
+    elif resolved_name:
+        remember_session(appointment.phone if privacy_enabled() else (resolved_phone or appointment.phone), client_name=resolved_name)
+
+    new_end = new_start + timedelta(minutes=service.duration_minutes)
+    calendar = get_calendar_client()
+    if calendar is not None and appointment.google_event_id and (schedule_changed or pii_changed):
+        try:
+            calendar.update_event(
+                appointment.google_event_id,
+                start=new_start,
+                end=new_end,
+                summary=f"{service.name} — {resolved_name}",
+                description=_event_description(resolved_name, resolved_phone, service.name),
+                phone=resolved_phone,
+            )
+        except CalendarError as exc:
+            raise BookingError(exc.message) from exc
+
+    if schedule_changed:
+        appointment.service_id = service.id
+        appointment.service_name = service.name
+        appointment.start_at = new_start
+        appointment.end_at = new_end
+        appointment.reminder_sent_at = None
+
+    if not privacy_enabled():
+        if name_changed:
+            appointment.client_name = incoming_name or appointment.client_name
+        if phone_changed:
+            digest = hash_phone(resolved_phone)
+            appointment.phone = storage_key(resolved_phone)
+            appointment.phone_hash = digest
+            appointment.display_code = display_code_for_hash(digest)
+        if notes is not None:
+            appointment.notes = notes or ""
+    else:
+        appointment.notes = ""
+        if name_changed or phone_changed:
+            # Il nome in chiaro resta sull'evento Calendar; sul DB resta il codice anonimo.
+            appointment.client_name = appointment.display_code or appointment.client_name
+            if phone_changed:
+                digest = hash_phone(resolved_phone)
+                appointment.phone = storage_key(resolved_phone)
+                appointment.phone_hash = digest
+                appointment.display_code = display_code_for_hash(digest)
+                appointment.client_name = display_code_for_hash(digest)
+
+    db.commit()
+    db.refresh(appointment)
+    if schedule_changed:
+        from app.reminder_scheduler import schedule_reminder_for_appointment
+
+        schedule_reminder_for_appointment(appointment, db=db, now=now)
+        db.refresh(appointment)
+    return appointment
+
+
+def delete_appointment(db: Session, appointment_id: int) -> None:
+    appointment = db.get(Appointment, appointment_id)
+    if appointment is None:
+        raise BookingError("Appuntamento non trovato.")
+    calendar = get_calendar_client()
+    event_id = appointment.google_event_id
+    if calendar is not None and event_id:
+        try:
+            calendar.delete_event(event_id)
+        except CalendarError as exc:
+            raise BookingError(exc.message) from exc
+    db.delete(appointment)
+    db.commit()
+    from app.reminder_scheduler import cancel_reminder_job
+
+    cancel_reminder_job(appointment_id)
 
 
 def greeting_name(appointment: Appointment, fallback: str = "") -> str:

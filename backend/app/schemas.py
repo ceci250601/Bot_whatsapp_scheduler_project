@@ -38,6 +38,14 @@ class AppointmentCreate(BaseModel):
     notes: str = ""
 
 
+class AppointmentUpdate(BaseModel):
+    phone: str | None = None
+    client_name: str | None = Field(default=None, min_length=2, max_length=120)
+    service_id: int | None = None
+    start_at: datetime | None = None
+    notes: str | None = None
+
+
 class AppointmentOut(BaseModel):
     id: int
     phone: str
