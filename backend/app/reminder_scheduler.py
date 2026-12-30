@@ -147,7 +147,12 @@ def _store_job(appointment_id: int, trigger_at: datetime) -> None:
 
 
 def _send_now(db: Session, appointment: Appointment, *, now: datetime, retry: bool) -> str:
-    outcome = _reminders().send_one_reminder(db, appointment, now=now)
+    outcome = _reminders().send_one_reminder(
+        db,
+        appointment,
+        now=now,
+        trigger="retry" if retry else "automatico",
+    )
     if outcome == "sent":
         cancel_reminder_job(appointment.id)
         logger.info("Promemoria inviato subito per appuntamento %s", appointment.id)

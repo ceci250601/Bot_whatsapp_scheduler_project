@@ -411,6 +411,9 @@ def delete_appointment(db: Session, appointment_id: int) -> None:
             calendar.delete_event(event_id)
         except CalendarError as exc:
             raise BookingError(exc.message) from exc
+    from app.models import ReminderLog
+
+    db.query(ReminderLog).filter(ReminderLog.appointment_id == appointment.id).delete()
     db.delete(appointment)
     db.commit()
     from app.reminder_scheduler import cancel_reminder_job

@@ -8,14 +8,14 @@ from sqlalchemy.orm import Session, joinedload
 from app.config import get_settings
 from app.database import get_db
 from app.inbound import process_incoming, send_operator_message, set_handover
-from app.models import Appointment, Conversation, Message, Service, WorkingHour
+from app.models import Appointment, Conversation, Message, ReminderLog, Service, WorkingHour
 from app.calendar import CalendarError
 from app.calendar.names import live_name_for_appointment, live_names_by_event_id
 from app.inbound import resolve_storage_key
 from app.phones import normalize_italian_mobile
 from app.privacy import display_code_for_hash, hash_phone, privacy_enabled, storage_key
 from app.reminder_scheduler import reminder_api_status
-from app.reminders import run_due_reminders
+from app.reminders import ForcedReminderError, run_due_reminders, send_forced_reminder
 from app.scheduling.availability import as_local, day_availability
 from app.scheduling.booking import (
     BookingError,
@@ -40,7 +40,9 @@ from app.schemas import (
     MessageOut,
     OccupiedIntervalOut,
     OperatorMessageIn,
+    ReminderLogOut,
     ReminderRunOut,
+    ReminderSendOut,
     ServiceIn,
     ServiceOut,
     SettingsOut,
@@ -79,7 +81,26 @@ def _appointment_service_label(item: Appointment) -> tuple[str, int]:
     return item.service_name or "Servizio eliminato", 0
 
 
-def _appointment_out(item: Appointment, live_name: str = "") -> AppointmentOut:
+def _logs_by_appointment(db: Session, appointment_ids: list[int]) -> dict[int, list[ReminderLog]]:
+    grouped: dict[int, list[ReminderLog]] = {item_id: [] for item_id in appointment_ids}
+    if not appointment_ids:
+        return grouped
+    rows = (
+        db.query(ReminderLog)
+        .filter(ReminderLog.appointment_id.in_(appointment_ids))
+        .order_by(ReminderLog.attempted_at, ReminderLog.id)
+        .all()
+    )
+    for row in rows:
+        grouped.setdefault(row.appointment_id, []).append(row)
+    return grouped
+
+
+def _appointment_out(
+    item: Appointment,
+    live_name: str = "",
+    logs: list[ReminderLog] | None = None,
+) -> AppointmentOut:
     display = item.display_code or item.client_name
     service_name, duration_minutes = _appointment_service_label(item)
     if privacy_enabled():
@@ -106,6 +127,7 @@ def _appointment_out(item: Appointment, live_name: str = "") -> AppointmentOut:
         reminder_scheduled_at=reminder["reminder_scheduled_at"],
         reminder_retry_at=reminder["reminder_retry_at"],
         reminder_status=str(reminder["reminder_status"] or ""),
+        reminder_logs=[ReminderLogOut.model_validate(entry) for entry in (logs or [])],
     )
 
 
@@ -344,7 +366,11 @@ def list_appointments(
         query = query.filter(Appointment.start_at < end)
     rows = query.order_by(Appointment.start_at).all()
     live_names = live_names_by_event_id(rows, range_start=start, range_end=end)
-    return [_appointment_out(item, live_name_for_appointment(item, live_names)) for item in rows]
+    logs = _logs_by_appointment(db, [item.id for item in rows])
+    return [
+        _appointment_out(item, live_name_for_appointment(item, live_names), logs.get(item.id, []))
+        for item in rows
+    ]
 
 
 @router.post("/appointments", response_model=AppointmentOut)
@@ -365,15 +391,14 @@ def create_appointment_api(payload: AppointmentCreate, db: Session = Depends(get
         status = 409 if "occupato" in message.lower() or "sovrappone" in message.lower() else 400
         raise HTTPException(status_code=status, detail=message) from exc
     db.refresh(appointment)
-    appointment = db.query(Appointment).options(joinedload(Appointment.service)).filter_by(id=appointment.id).one()
-    live_names = live_names_by_event_id([appointment])
-    return _appointment_out(appointment, live_name_for_appointment(appointment, live_names))
+    return _appointment_response(db, appointment.id)
 
 
 def _appointment_response(db: Session, appointment_id: int) -> AppointmentOut:
     appointment = db.query(Appointment).options(joinedload(Appointment.service)).filter_by(id=appointment_id).one()
     live_names = live_names_by_event_id([appointment])
-    return _appointment_out(appointment, live_name_for_appointment(appointment, live_names))
+    logs = _logs_by_appointment(db, [appointment.id]).get(appointment.id, [])
+    return _appointment_out(appointment, live_name_for_appointment(appointment, live_names), logs)
 
 
 def _booking_http_error(exc: BookingError | ValueError) -> HTTPException:
@@ -404,6 +429,31 @@ def update_appointment_api(
     except (BookingError, ValueError) as exc:
         raise _booking_http_error(exc) from exc
     return _appointment_response(db, appointment_id)
+
+
+@router.get("/appointments/{appointment_id}/reminders", response_model=list[ReminderLogOut])
+def list_appointment_reminders(appointment_id: int, db: Session = Depends(get_db)) -> list[ReminderLog]:
+    appointment = db.get(Appointment, appointment_id)
+    if appointment is None:
+        raise HTTPException(status_code=404, detail="Appuntamento non trovato.")
+    return _logs_by_appointment(db, [appointment_id]).get(appointment_id, [])
+
+
+@router.post("/appointments/{appointment_id}/reminder", response_model=ReminderSendOut)
+def send_appointment_reminder(appointment_id: int, db: Session = Depends(get_db)) -> ReminderSendOut:
+    try:
+        _appointment, log = send_forced_reminder(db, appointment_id)
+    except ForcedReminderError as exc:
+        status = 404 if "non trovato" in exc.message.lower() else 400
+        raise HTTPException(status_code=status, detail=exc.message) from exc
+    appointment_out = _appointment_response(db, appointment_id)
+    log_out = ReminderLogOut.model_validate(log)
+    if log.outcome == "inviato":
+        message = "Promemoria WhatsApp inviato adesso."
+    else:
+        detail = f": {log.error_detail}" if log.error_detail else ""
+        message = f"Invio del promemoria non riuscito{detail}."
+    return ReminderSendOut(appointment=appointment_out, log=log_out, message=message)
 
 
 @router.delete("/appointments/{appointment_id}", status_code=204)

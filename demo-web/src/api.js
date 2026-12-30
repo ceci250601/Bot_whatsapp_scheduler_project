@@ -64,6 +64,7 @@ export const api = {
   updateAppointment: (id, payload) =>
     request(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   deleteAppointment: (id) => request(`/api/appointments/${id}`, { method: "DELETE" }),
+  sendAppointmentReminder: (id) => request(`/api/appointments/${id}/reminder`, { method: "POST" }),
   cancelAppointment: (id) => request(`/api/appointments/${id}/cancel`, { method: "POST" }),
   slots: (serviceId, day) => request(`/api/slots?service_id=${serviceId}&day=${day}`),
   availability: (serviceId, day, startAt, excludeAppointmentId) => {

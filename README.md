@@ -100,12 +100,12 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 5. Tocca **Sposta appuntamento**, scegli un nuovo giorno/orario e conferma.
 6. Tocca **Annulla appuntamento** e conferma la disdetta.
 7. Tocca **Parla con l'operatrice**: il bot smette di rispondere su quella chat. Dalla scheda **Conversazioni** puoi scrivere come operatrice e poi **Riprendi bot**.
-8. Per i promemoria: prenota un appuntamento per **domani** (dalla chat oppure da **Agenda studio** → **Nuovo appuntamento**). Con `REMINDERS_ENABLED=true` il messaggio parte da solo circa `REMINDER_HOURS_BEFORE` ore prima. Per vederlo subito, apri **Agenda studio**, tocca il giorno dell'appuntamento e poi **Invia promemoria**: il pulsante manda immediatamente i promemoria già in scadenza e, nella demo, anche quelli di domani. Il messaggio compare nella scheda **Chat** e sull'appuntamento compare il badge **Promemoria inviato**.
+8. Per i promemoria: prenota un appuntamento per **domani** (dalla chat oppure da **Agenda studio** → **Nuovo appuntamento**). Con `REMINDERS_ENABLED=true` il messaggio parte da solo circa `REMINDER_HOURS_BEFORE` ore prima. Per inviarlo subito a un solo appuntamento, apri **Agenda studio**, tocca il giorno e usa **Invia promemoria** sulla scheda: parte anche se un promemoria è già stato inviato o se manca ancora tempo alla finestra automatica. Il pulsante globale **Invia promemoria** in alto manda invece solo quelli già in scadenza e, nella demo, anche quelli di domani. Sotto ogni appuntamento compare lo storico degli invii.
 
 ### 3. Controlla Agenda e slot liberi
 
 1. Apri la scheda **Agenda studio**: compare il calendario del mese, con settimana che inizia di lunedì. Usa **Mese precedente**, **Mese successivo** e **Oggi** per spostarti.
-2. Ogni giorno mostra gli appuntamenti con orario in formato 24 ore, servizio e cliente. Tocca un giorno per vedere il dettaglio, modificare o eliminare una prenotazione.
+2. Ogni giorno mostra gli appuntamenti con orario in formato 24 ore, servizio e cliente. Tocca un giorno per vedere il dettaglio, inviare un promemoria, modificare o eliminare una prenotazione. Sotto ogni appuntamento c'è lo storico degli invii, ad esempio `30 dic 19:01 · manuale · demo · inviato`.
 3. Per inserire una prenotazione presa al telefono o in studio, tocca **Nuovo appuntamento**. Si apre un modulo con servizio, giorno (già impostato sulla data selezionata in calendario), orario di inizio libero in formato 24 ore (qualsiasi minuto, ad esempio 12:37), nome, telefono e note facoltative. Appena scegli l'orario, e ogni volta che cambi servizio o giorno, il modulo indica se quell'intervallo è libero o occupato in base alla durata del servizio, e mostra gli intervalli occupati e liberi della giornata. Il telefono può essere scritto con o senza `+39`. Al salvataggio l'appuntamento compare in agenda. Non parte un messaggio WhatsApp di conferma. Il banner dice data e ora dell'appuntamento e l'esito reale del promemoria: programmato (con giorno e ora), inviato adesso, invio non riuscito (con l'orario del nuovo tentativo, se previsto) oppure promemoria disattivati. Lo stesso banner compare dopo **Modifica**. Il pulsante **Invia promemoria** manda subito solo quelli già in scadenza: la spiegazione è nel tooltip del pulsante.
 4. Con la privacy attiva (`PRIVACY_MINIMAL_DB=true`, valore predefinito) e Calendar spento, l'appuntamento compare con un codice anonimo del tipo `Cliente #XXXX` (ad esempio `Cliente #A3F9`). Il codice è ricavato dall'hash HMAC del numero WhatsApp. Se `GOOGLE_CALENDAR_ENABLED=true`, agenda e conversazioni mostrano il nome letto al volo dall'evento Calendar. Con `PRIVACY_MINIMAL_DB=false` la dashboard mostra i nomi salvati sul server.
 5. Apri la scheda **Slot liberi**, scegli lo stesso servizio e lo stesso giorno: lo slot appena occupato non è più disponibile.
@@ -127,7 +127,8 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 1. In **Agenda studio** tocca il giorno e, sulla scheda dell'appuntamento, usa **Modifica** oppure **Elimina**. Il flusso WhatsApp continua a usare l'annullamento (`POST /api/appointments/{id}/cancel`).
 2. **Modifica** riapre lo stesso modulo, già compilato, con il selettore orario a 24 ore. Il controllo libero/occupato esclude l'appuntamento stesso. Se cambi giorno, orario o servizio, il backend applica il controllo sovrapposizioni, azzera `reminder_sent_at` e sostituisce il timer del promemoria; se Google Calendar è attivo aggiorna anche l'evento. Non parte un WhatsApp.
 3. Con `PRIVACY_MINIMAL_DB=true` nome, telefono e note non restano in chiaro sul database. Se Calendar è attivo, una modifica di nome o telefono aggiorna l'evento; altrimenti il modulo spiega il limite. Lascia il telefono vuoto per non cambiarlo.
-4. **Elimina** chiede conferma in italiano: l'operazione è definitiva. L'appuntamento viene cancellato, il timer del promemoria rimosso e, se Calendar è attivo, anche l'evento. Non parte un WhatsApp.
+4. **Invia promemoria** sulla scheda manda subito il messaggio di quel solo appuntamento, anche se ne è già partito uno o se l'orario automatico non è ancora arrivato. Se il promemoria automatico non è ancora partito, il timer resta attivo e partirà comunque all'orario previsto. Non si può inviare se l'appuntamento è già passato o non esiste più. Il banner dice se l'invio è riuscito.
+5. **Elimina** chiede conferma in italiano: l'operazione è definitiva. L'appuntamento viene cancellato insieme allo storico promemoria, il timer viene rimosso e, se Calendar è attivo, anche l'evento. Non parte un WhatsApp di conferma.
 
 ### 3b. Gestisci i servizi
 
@@ -406,7 +407,9 @@ Esempio di messaggio:
 - Dopo un invio riuscito viene salvato `reminder_sent_at`, così lo stesso appuntamento non riceve due volte lo stesso promemoria. Se l'invio fallisce, il campo resta vuoto, l'errore va nei log e viene fatto un solo nuovo tentativo dopo pochi minuti.
 - Se cambi `REMINDER_HOURS_BEFORE`, riavvia il backend: i timer vengono ricostruiti con il nuovo anticipo.
 - `REMINDER_CHECK_INTERVAL_SECONDS` non è più usato. Se è ancora presente in `.env`, viene ignorato.
-- **Invia promemoria** e `POST /api/reminders/run` restano un invio manuale immediato dei promemoria già in scadenza.
+- **Invia promemoria** in alto e `POST /api/reminders/run` restano un invio manuale immediato dei soli promemoria già in scadenza.
+- Sulla scheda di ogni appuntamento, **Invia promemoria** forza l'invio di quel solo messaggio, anche se è già partito o se manca ancora tempo. Se il timer automatico non è ancora scattato, resta programmato: l'invio manuale è un messaggio in più, non sostituisce quello automatico. Se l'automatico era già in scadenza o in retry e l'invio manuale riesce, il timer viene chiuso perché il promemoria è già partito.
+- Ogni tentativo finisce nello storico `reminder_logs`: orario, origine (`automatico`, `manuale_singolo`, `manuale_globale`, `retry`), canale, esito e, se c'è, dettaglio errore e id del provider. Nello storico non restano telefono né nome in chiaro.
 - In agenda, gli appuntamenti già avvisati mostrano il badge **Promemoria inviato**.
 
 ### Privacy e recapito del numero
@@ -628,7 +631,9 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `GET` | `/api/appointments` | Agenda (`day`, `month=AAAA-MM`, `from_day`, `to_day`, `phone`, `status`) |
 | `POST` | `/api/appointments` | Crea appuntamento dalla dashboard (`phone`, `client_name`, `service_id`, `start_at`, `notes` facoltative). Accetta qualsiasi minuto; `409` se si sovrappone a un impegno esistente. La risposta include l'esito del promemoria (`reminder_status`: `scheduled`, `sent`, `failed`, `disabled`; più `reminder_scheduled_at`, `reminder_sent_at`, `reminder_retry_at`). Dalla dashboard: **Agenda studio** → **Nuovo appuntamento** |
 | `PATCH` | `/api/appointments/{id}` | Modifica dalla dashboard (`phone`, `client_name`, `service_id`, `start_at`, `notes`, tutti facoltativi). Se cambiano giorno/orario/servizio riusa il controllo staff e aggiorna il timer del promemoria. Restituisce lo stesso esito promemoria della creazione. Non invia WhatsApp |
-| `DELETE` | `/api/appointments/{id}` | Eliminazione definitiva dalla dashboard: rimuove riga, timer promemoria e, se attivo, evento Google Calendar. Non invia WhatsApp |
+| `DELETE` | `/api/appointments/{id}` | Eliminazione definitiva dalla dashboard: rimuove riga, storico promemoria, timer e, se attivo, evento Google Calendar. Non invia WhatsApp |
+| `POST` | `/api/appointments/{id}/reminder` | Invia subito il promemoria di quell'appuntamento, anche se già inviato o fuori dalla finestra `REMINDER_HOURS_BEFORE`. Rifiuta appuntamenti passati o inesistenti. Se il promemoria automatico non è ancora partito, il timer resta programmato |
+| `GET` | `/api/appointments/{id}/reminders` | Storico degli invii di quell'appuntamento (senza telefono né nome in chiaro) |
 | `POST` | `/api/appointments/{id}/cancel` | Annulla (flusso WhatsApp / storico; la dashboard usa **Elimina**) |
 | `POST` | `/api/appointments/{id}/reschedule` | Sposta (`start_at` in query) |
 | `POST` | `/api/reminders/run` | Invia i promemoria in scadenza (`include_tomorrow=true` include anche domani) |
@@ -663,7 +668,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, creazione appuntamento da API/dashboard (anche a orario libero, con rifiuto delle sovrapposizioni e controllo `/api/availability`), modifica (`PATCH`) ed eliminazione definitiva (`DELETE`) dalla dashboard, esito del promemoria nella risposta di creazione/modifica (`scheduled`, `sent`, `failed` con retry, `disabled`), eliminazione definitiva dei servizi, promemoria automatici con timer per appuntamento (programmazione, spostamento, annullamento, invio immediato, ricostruzione all'avvio e invio Twilio con `ContentSid`) e link calendario (Google e file `.ics`).
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, creazione appuntamento da API/dashboard (anche a orario libero, con rifiuto delle sovrapposizioni e controllo `/api/availability`), modifica (`PATCH`) ed eliminazione definitiva (`DELETE`) dalla dashboard, invio manuale forzato del promemoria e storico invii (automatico, manuale singolo, manuale globale, retry, fallimenti e cancellazione dello storico), esito del promemoria nella risposta di creazione/modifica (`scheduled`, `sent`, `failed` con retry, `disabled`), eliminazione definitiva dei servizi, promemoria automatici con timer per appuntamento (programmazione, spostamento, annullamento, invio immediato, ricostruzione all'avvio e invio Twilio con `ContentSid`) e link calendario (Google e file `.ics`).
 
 Dal frontend:
 

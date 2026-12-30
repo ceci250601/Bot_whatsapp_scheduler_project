@@ -102,6 +102,50 @@ function formatWhen(iso) {
   }).format(date);
 }
 
+function formatLogWhen(iso) {
+  const date = new Date(iso);
+  const day = new Intl.DateTimeFormat("it-IT", {
+    day: "numeric",
+    month: "short",
+    timeZone: "Europe/Rome",
+  })
+    .format(date)
+    .replaceAll(".", "");
+  return `${day} ${formatTime(iso)}`;
+}
+
+function reminderTriggerLabel(trigger) {
+  return {
+    automatico: "automatico",
+    manuale_singolo: "manuale",
+    manuale_globale: "manuale globale",
+    retry: "retry",
+  }[trigger] || trigger;
+}
+
+function reminderChannelLabel(channel) {
+  return {
+    demo: "demo",
+    twilio_template: "Twilio (template)",
+    twilio_testo: "Twilio (testo)",
+    cloud_api_template: "Cloud API (template)",
+    cloud_api_testo: "Cloud API (testo)",
+  }[channel] || channel;
+}
+
+function reminderLogHtml(logs) {
+  if (!logs?.length) {
+    return `<p class="reminder-log empty-log">Nessun invio promemoria registrato.</p>`;
+  }
+  const items = logs
+    .map((entry) => {
+      const detail = entry.outcome === "fallito" && entry.error_detail ? ` · ${entry.error_detail}` : "";
+      return `<li>${escapeHtml(formatLogWhen(entry.attempted_at))} · ${escapeHtml(reminderTriggerLabel(entry.trigger))} · ${escapeHtml(reminderChannelLabel(entry.channel))} · ${escapeHtml(entry.outcome)}${escapeHtml(detail)}</li>`;
+    })
+    .join("");
+  return `<ul class="reminder-log">${items}</ul>`;
+}
+
 function formatBannerWhen(iso) {
   const date = new Date(iso);
   const day = new Intl.DateTimeFormat("it-IT", {
@@ -551,18 +595,21 @@ function renderAgenda(body) {
       ? `<span class="badge reminder">Promemoria inviato</span>`
       : "";
     const card = el(`
-      <article class="item">
+      <article class="item agenda-item">
         <div>
           <h3>${escapeHtml(clientLabel(item))} · ${escapeHtml(item.service_name)}</h3>
           <p>${formatWhen(item.start_at)} · ${escapeHtml(state.settings?.privacy_minimal_db ? (item.display_code || item.phone) : (item.phone || item.display_code))}</p>
           ${reminderBadge}
+          ${reminderLogHtml(item.reminder_logs)}
         </div>
         <div class="item-actions">
+          <button class="ghost" type="button" data-action="remind" title="Invia subito il promemoria di questo appuntamento, anche se è già partito o se manca ancora tempo. Se il promemoria automatico non è ancora partito, resterà programmato.">Invia promemoria</button>
           <button class="ghost" type="button" data-action="edit">Modifica</button>
           <button class="danger" type="button" data-action="delete">Elimina</button>
         </div>
       </article>
     `);
+    card.querySelector("[data-action=remind]").addEventListener("click", () => sendAgendaAppointmentReminder(item));
     card.querySelector("[data-action=edit]").addEventListener("click", () => openAppointmentEdit(item));
     card.querySelector("[data-action=delete]").addEventListener("click", () => deleteAgendaAppointment(item));
     list.append(card);
@@ -618,6 +665,26 @@ async function openAppointmentEdit(item) {
   };
   renderAppointmentForm();
   await loadAppointmentAvailability();
+}
+
+async function sendAgendaAppointmentReminder(item) {
+  state.error = "";
+  try {
+    const result = await api.sendAppointmentReminder(item.id);
+    const when = result.log?.attempted_at ? formatTime(result.log.attempted_at) : "";
+    if (result.log?.outcome === "inviato") {
+      state.agendaNotice = when
+        ? `Promemoria WhatsApp inviato adesso, alle ${when}.`
+        : "Promemoria WhatsApp inviato adesso.";
+    } else {
+      state.agendaNotice = result.message || "Invio del promemoria non riuscito.";
+    }
+    await loadAll();
+  } catch (error) {
+    state.agendaNotice = "";
+    state.error = error.message;
+    showError();
+  }
 }
 
 async function deleteAgendaAppointment(item) {

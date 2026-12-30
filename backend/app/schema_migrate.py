@@ -30,6 +30,7 @@ def ensure_schema(engine: Engine) -> None:
                 statements.append("ALTER TABLE appointments ADD COLUMN reminder_sent_at TIMESTAMPTZ")
             else:
                 statements.append("ALTER TABLE appointments ADD COLUMN reminder_sent_at DATETIME")
+    _ensure_reminder_logs_table(engine)
     conversation_cols = _columns(engine, "conversations")
     if conversation_cols:
         if "phone_hash" not in conversation_cols:
@@ -56,6 +57,42 @@ def ensure_schema(engine: Engine) -> None:
 
     if privacy_enabled():
         _anonymize_existing_rows(engine)
+
+
+def _ensure_reminder_logs_table(engine: Engine) -> None:
+    """Crea lo storico invii promemoria sui database già esistenti."""
+    inspector = inspect(engine)
+    if "reminder_logs" in inspector.get_table_names():
+        return
+    if engine.dialect.name == "postgresql":
+        statement = """
+        CREATE TABLE IF NOT EXISTS reminder_logs (
+            id SERIAL PRIMARY KEY,
+            appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+            attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            trigger VARCHAR(32) NOT NULL,
+            channel VARCHAR(32) NOT NULL,
+            outcome VARCHAR(16) NOT NULL,
+            error_detail TEXT NOT NULL DEFAULT '',
+            provider_message_id VARCHAR(128) NOT NULL DEFAULT ''
+        )
+        """
+    else:
+        statement = """
+        CREATE TABLE IF NOT EXISTS reminder_logs (
+            id INTEGER PRIMARY KEY,
+            appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+            attempted_at DATETIME NOT NULL,
+            trigger VARCHAR(32) NOT NULL,
+            channel VARCHAR(32) NOT NULL,
+            outcome VARCHAR(16) NOT NULL,
+            error_detail TEXT NOT NULL DEFAULT '',
+            provider_message_id VARCHAR(128) NOT NULL DEFAULT ''
+        )
+        """
+    with engine.begin() as connection:
+        connection.execute(text(statement))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_reminder_logs_appointment_id ON reminder_logs (appointment_id)"))
 
 
 def _relax_appointment_service_fk(engine: Engine) -> None:

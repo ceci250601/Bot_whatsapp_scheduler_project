@@ -41,6 +41,19 @@ CREATE INDEX IF NOT EXISTS ix_appointments_phone ON appointments (phone);
 CREATE INDEX IF NOT EXISTS ix_appointments_start_at ON appointments (start_at);
 CREATE INDEX IF NOT EXISTS ix_appointments_status ON appointments (status);
 
+CREATE TABLE IF NOT EXISTS reminder_logs (
+    id SERIAL PRIMARY KEY,
+    appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+    attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    trigger VARCHAR(32) NOT NULL,
+    channel VARCHAR(32) NOT NULL,
+    outcome VARCHAR(16) NOT NULL,
+    error_detail TEXT NOT NULL DEFAULT '',
+    provider_message_id VARCHAR(128) NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS ix_reminder_logs_appointment_id ON reminder_logs (appointment_id);
+
 CREATE TABLE IF NOT EXISTS conversations (
     phone VARCHAR(32) PRIMARY KEY,
     profile_name VARCHAR(120) NOT NULL DEFAULT '',

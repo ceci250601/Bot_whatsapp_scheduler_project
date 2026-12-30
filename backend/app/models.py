@@ -78,6 +78,30 @@ class Appointment(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow, nullable=False)
 
     service: Mapped[Service | None] = relationship(back_populates="appointments")
+    reminder_logs: Mapped[list["ReminderLog"]] = relationship(
+        back_populates="appointment",
+        cascade="all, delete-orphan",
+        order_by="ReminderLog.attempted_at",
+    )
+
+
+class ReminderLog(Base):
+    __tablename__ = "reminder_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    appointment_id: Mapped[int] = mapped_column(
+        ForeignKey("appointments.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    attempted_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+    trigger: Mapped[str] = mapped_column(String(32), nullable=False)
+    channel: Mapped[str] = mapped_column(String(32), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    error_detail: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    provider_message_id: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+
+    appointment: Mapped[Appointment] = relationship(back_populates="reminder_logs")
 
 
 class Conversation(Base):

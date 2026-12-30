@@ -8,14 +8,15 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+import httpx
 from sqlalchemy.orm import Session, joinedload
 
 from app.calendar import CalendarError, get_calendar_client
 from app.config import get_settings
 from app.inbound import store_message
-from app.models import Appointment, Conversation, utcnow
+from app.models import Appointment, Conversation, ReminderLog, utcnow
 from app.phones import normalize_phone
-from app.privacy import looks_like_hash, privacy_enabled
+from app.privacy import looks_like_hash, privacy_enabled, redact_text
 from app.timeutils import combine_local, ensure_aware, format_datetime, format_day, format_time, now_local, tz
 from app.whatsapp.cloud import CloudApiTransport
 from app.whatsapp.factory import get_transport
@@ -236,7 +237,77 @@ def resolve_delivery_phone(appointment: Appointment) -> str | None:
     return None
 
 
-def _deliver(db: Session, appointment: Appointment, phone: str, body: str) -> None:
+def reminder_channel() -> str:
+    settings = get_settings()
+    if settings.mode == "demo":
+        return "demo"
+    if settings.is_twilio_sandbox:
+        if (settings.twilio_reminder_content_sid or "").strip():
+            return "twilio_template"
+        return "twilio_testo"
+    if settings.is_cloud_api:
+        if (settings.whatsapp_reminder_template_name or "").strip():
+            return "cloud_api_template"
+        return "cloud_api_testo"
+    return settings.mode or "demo"
+
+
+def _provider_message_id(result: dict | None) -> str:
+    if not isinstance(result, dict):
+        return ""
+    if result.get("sid"):
+        return str(result["sid"])
+    messages = result.get("messages") or []
+    if messages and isinstance(messages[0], dict) and messages[0].get("id"):
+        return str(messages[0]["id"])
+    return ""
+
+
+def reminder_error_detail(exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        body = (exc.response.text or "").strip()
+        try:
+            payload = exc.response.json()
+        except Exception:  # noqa: BLE001
+            payload = None
+        if isinstance(payload, dict):
+            code = payload.get("code") or payload.get("error_code")
+            message = payload.get("message") or payload.get("error_message") or ""
+            if isinstance(payload.get("error"), dict):
+                code = code or payload["error"].get("code")
+                message = message or payload["error"].get("message") or ""
+            if code or message:
+                return redact_text(f"{code}: {message}".strip(": "))
+        return redact_text(f"HTTP {exc.response.status_code}: {body[:300]}")
+    return redact_text(str(exc) or exc.__class__.__name__)
+
+
+def record_reminder_log(
+    db: Session,
+    appointment: Appointment,
+    *,
+    trigger: str,
+    outcome: str,
+    error_detail: str = "",
+    provider_message_id: str = "",
+    attempted_at: datetime | None = None,
+) -> ReminderLog:
+    entry = ReminderLog(
+        appointment_id=appointment.id,
+        attempted_at=attempted_at or utcnow(),
+        trigger=trigger,
+        channel=reminder_channel(),
+        outcome=outcome,
+        error_detail=redact_text(error_detail or ""),
+        provider_message_id=(provider_message_id or "")[:128],
+    )
+    db.add(entry)
+    db.commit()
+    db.refresh(entry)
+    return entry
+
+
+def _deliver(db: Session, appointment: Appointment, phone: str, body: str) -> dict:
     settings = get_settings()
     if settings.mode == "demo":
         conversation = db.get(Conversation, appointment.phone)
@@ -250,7 +321,7 @@ def _deliver(db: Session, appointment: Appointment, phone: str, body: str) -> No
             payload={"kind": "text", "body": body, "reminder": True},
             conversation=conversation,
         )
-        return
+        return {}
 
     transport = get_transport(settings)
     template_name = (settings.whatsapp_reminder_template_name or "").strip()
@@ -258,7 +329,7 @@ def _deliver(db: Session, appointment: Appointment, phone: str, body: str) -> No
         if not isinstance(transport, CloudApiTransport):
             raise RuntimeError("Trasporto Cloud API non disponibile per il template di promemoria")
         local_start = ensure_aware(appointment.start_at)
-        transport.send_template(
+        return transport.send_template(
             phone,
             name=template_name,
             language=settings.whatsapp_reminder_template_lang or "it",
@@ -268,7 +339,6 @@ def _deliver(db: Session, appointment: Appointment, phone: str, body: str) -> No
                 format_time(local_start),
             ],
         )
-        return
 
     content_sid = (settings.twilio_reminder_content_sid or "").strip()
     if settings.is_twilio_sandbox and content_sid:
@@ -280,10 +350,11 @@ def _deliver(db: Session, appointment: Appointment, phone: str, body: str) -> No
             content_variables=twilio_reminder_content_variables(appointment),
         )
         _ensure_delivery_succeeded(result)
-        return
+        return result
 
     result = transport.send(phone, text_message(body))
     _ensure_delivery_succeeded(result)
+    return result
 
 
 def _ensure_delivery_succeeded(result: dict | None) -> None:
@@ -303,34 +374,122 @@ def reminder_is_eligible(appointment: Appointment | None, *, now: datetime | Non
     return ensure_aware(appointment.start_at) > current
 
 
+def _automatic_still_pending(appointment: Appointment, *, now: datetime) -> bool:
+    if appointment.reminder_sent_at is not None:
+        return False
+    from app.reminder_scheduler import reminder_trigger_at
+
+    return reminder_trigger_at(appointment.start_at) > ensure_aware(now)
+
+
 def send_one_reminder(
     db: Session,
     appointment: Appointment,
     *,
     now: datetime | None = None,
+    force: bool = False,
+    trigger: str = "automatico",
 ) -> str:
     """Invia un singolo promemoria. Torna sent, skipped, failed oppure ignored."""
     settings = get_settings()
     current = ensure_aware(now or now_local())
     db.refresh(appointment)
-    if not reminder_is_eligible(appointment, now=current):
+    if force:
+        if appointment.status != "confirmed" or ensure_aware(appointment.start_at) <= current:
+            return "ignored"
+    elif not reminder_is_eligible(appointment, now=current):
         return "ignored"
+    keep_automatic = force and _automatic_still_pending(appointment, now=current)
     body = reminder_message(appointment, now=current)
+    attempted_at = utcnow()
     try:
         if settings.mode == "demo":
-            _deliver(db, appointment, appointment.phone, body)
+            result = _deliver(db, appointment, appointment.phone, body)
         else:
             phone = resolve_delivery_phone(appointment)
             if not phone:
+                record_reminder_log(
+                    db,
+                    appointment,
+                    trigger=trigger,
+                    outcome="fallito",
+                    error_detail="Telefono non recapitabile",
+                    attempted_at=attempted_at,
+                )
                 return "skipped"
-            _deliver(db, appointment, phone, body)
-        appointment.reminder_sent_at = utcnow()
+            result = _deliver(db, appointment, phone, body)
+        if not keep_automatic:
+            appointment.reminder_sent_at = attempted_at
         db.commit()
+        record_reminder_log(
+            db,
+            appointment,
+            trigger=trigger,
+            outcome="inviato",
+            provider_message_id=_provider_message_id(result),
+            attempted_at=attempted_at,
+        )
         return "sent"
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         db.rollback()
         logger.exception("Invio promemoria non riuscito per appuntamento %s", appointment.id)
+        record_reminder_log(
+            db,
+            appointment,
+            trigger=trigger,
+            outcome="fallito",
+            error_detail=reminder_error_detail(exc),
+            attempted_at=attempted_at,
+        )
         return "failed"
+
+
+class ForcedReminderError(Exception):
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def send_forced_reminder(
+    db: Session,
+    appointment_id: int,
+    *,
+    now: datetime | None = None,
+) -> tuple[Appointment, ReminderLog]:
+    appointment = db.get(Appointment, appointment_id)
+    if appointment is None:
+        raise ForcedReminderError("Appuntamento non trovato.")
+    if appointment.status != "confirmed":
+        raise ForcedReminderError("Questo appuntamento è stato annullato: il promemoria non può essere inviato.")
+    current = ensure_aware(now or now_local())
+    if ensure_aware(appointment.start_at) <= current:
+        raise ForcedReminderError("Questo appuntamento è già passato: il promemoria non può essere inviato.")
+
+    already_sent = appointment.reminder_sent_at is not None
+    keep_automatic = _automatic_still_pending(appointment, now=current)
+    outcome = send_one_reminder(
+        db,
+        appointment,
+        now=current,
+        force=True,
+        trigger="manuale_singolo",
+    )
+    db.refresh(appointment)
+    log = (
+        db.query(ReminderLog)
+        .filter(ReminderLog.appointment_id == appointment.id)
+        .order_by(ReminderLog.id.desc())
+        .first()
+    )
+    if log is None:
+        raise ForcedReminderError("Invio del promemoria non riuscito.")
+    if outcome == "sent" and not keep_automatic:
+        from app.reminder_scheduler import cancel_reminder_job
+
+        cancel_reminder_job(appointment.id)
+    elif outcome == "sent" and keep_automatic and already_sent:
+        appointment.reminder_sent_at = appointment.reminder_sent_at
+    return appointment, log
 
 
 def run_due_reminders(
@@ -347,7 +506,7 @@ def run_due_reminders(
     )
     appointments = select_due_appointments(db, now=current, include_tomorrow=include_tomorrow)
     for appointment in appointments:
-        outcome = send_one_reminder(db, appointment, now=current)
+        outcome = send_one_reminder(db, appointment, now=current, trigger="manuale_globale")
         if outcome == "sent":
             result.sent += 1
             from app.reminder_scheduler import cancel_reminder_job

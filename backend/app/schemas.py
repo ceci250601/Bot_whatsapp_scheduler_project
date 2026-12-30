@@ -65,8 +65,28 @@ class AppointmentOut(BaseModel):
     reminder_scheduled_at: datetime | None = None
     reminder_retry_at: datetime | None = None
     reminder_status: str = ""
+    reminder_logs: list["ReminderLogOut"] = []
 
     model_config = {"from_attributes": True}
+
+
+class ReminderLogOut(BaseModel):
+    id: int
+    appointment_id: int
+    attempted_at: datetime
+    trigger: str
+    channel: str
+    outcome: str
+    error_detail: str = ""
+    provider_message_id: str = ""
+
+    model_config = {"from_attributes": True}
+
+
+class ReminderSendOut(BaseModel):
+    appointment: AppointmentOut
+    log: ReminderLogOut
+    message: str
 
 
 class SlotOut(BaseModel):
@@ -176,6 +196,10 @@ class DemoSessionOut(BaseModel):
     display_code: str
     handover_active: bool
     privacy_minimal_db: bool
+
+
+AppointmentOut.model_rebuild()
+ReminderSendOut.model_rebuild()
 
 
 class ReminderRunOut(BaseModel):
