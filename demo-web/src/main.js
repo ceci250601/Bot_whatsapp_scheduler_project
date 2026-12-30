@@ -102,6 +102,20 @@ function formatWhen(iso) {
   }).format(date);
 }
 
+function formatBannerWhen(iso) {
+  const date = new Date(iso);
+  const day = new Intl.DateTimeFormat("it-IT", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "Europe/Rome",
+  })
+    .format(date)
+    .replaceAll(".", "")
+    .replace(",", "");
+  return `${day} alle ${formatTime(iso)}`;
+}
+
 function formatTime(iso) {
   return new Intl.DateTimeFormat("it-IT", TIME_FORMAT_24H).format(new Date(iso));
 }
@@ -272,21 +286,33 @@ function manualReminderHint() {
   return "Il pulsante Invia promemoria manda subito solo i promemoria già in scadenza.";
 }
 
+function appointmentReminderNotice(saved = {}, verb = "salvato") {
+  const when = saved.start_at ? formatBannerWhen(saved.start_at) : "";
+  const head = when ? `Appuntamento ${verb} per ${when}.` : `Appuntamento ${verb}.`;
+  if (saved.reminder_status === "disabled" || state.settings?.reminders_enabled === false) {
+    return `${head} I promemoria automatici sono disattivati.`;
+  }
+  if (saved.reminder_status === "sent") {
+    const sentAt = saved.reminder_sent_at ? formatTime(saved.reminder_sent_at) : "";
+    return sentAt
+      ? `${head} Promemoria WhatsApp inviato adesso, alle ${sentAt}.`
+      : `${head} Promemoria WhatsApp inviato adesso.`;
+  }
+  if (saved.reminder_status === "failed") {
+    if (saved.reminder_retry_at) {
+      return `${head} Invio del promemoria non riuscito, riprovo alle ${formatTime(saved.reminder_retry_at)}.`;
+    }
+    return `${head} Invio del promemoria non riuscito. Nessun nuovo tentativo automatico è previsto.`;
+  }
+  const scheduledAt = saved.reminder_scheduled_at || saved.reminder_trigger_at;
+  if (saved.reminder_status === "scheduled" && scheduledAt) {
+    return `${head} Il promemoria WhatsApp partirà in automatico ${formatBannerWhen(scheduledAt)}.`;
+  }
+  return `${head} I promemoria automatici sono disattivati.`;
+}
+
 function appointmentSavedNotice(created = {}) {
-  const base = "Appuntamento salvato. Nessun messaggio WhatsApp di conferma è stato inviato.";
-  if (state.settings?.reminders_enabled === false || created.reminder_status === "disabled") {
-    return `${base} I promemoria automatici sono disattivati. ${manualReminderHint()}`;
-  }
-  if (created.reminder_sent_at || created.reminder_status === "sent") {
-    return `${base} Il promemoria è stato inviato subito, perché l'orario previsto era già passato. ${manualReminderHint()}`;
-  }
-  if (created.reminder_status === "due_now") {
-    return `${base} Il promemoria è in scadenza e parte subito. ${manualReminderHint()}`;
-  }
-  if (created.reminder_trigger_at) {
-    return `${base} Il promemoria è programmato per ${formatWhen(created.reminder_trigger_at)}. ${manualReminderHint()}`;
-  }
-  return `${base} ${automaticReminderHint()} ${manualReminderHint()}`;
+  return appointmentReminderNotice(created, "salvato");
 }
 
 function appointmentFormReminderHint() {
@@ -294,20 +320,7 @@ function appointmentFormReminderHint() {
 }
 
 function appointmentUpdatedNotice(updated = {}) {
-  const base = "Appuntamento aggiornato. Nessun messaggio WhatsApp è stato inviato.";
-  if (state.settings?.reminders_enabled === false || updated.reminder_status === "disabled") {
-    return `${base} I promemoria automatici sono disattivati. ${manualReminderHint()}`;
-  }
-  if (updated.reminder_sent_at || updated.reminder_status === "sent") {
-    return `${base} Il promemoria è stato inviato subito, perché l'orario previsto era già passato. ${manualReminderHint()}`;
-  }
-  if (updated.reminder_status === "due_now") {
-    return `${base} Il promemoria è in scadenza e parte subito. ${manualReminderHint()}`;
-  }
-  if (updated.reminder_trigger_at) {
-    return `${base} Il promemoria è programmato per ${formatWhen(updated.reminder_trigger_at)}. ${manualReminderHint()}`;
-  }
-  return `${base} ${automaticReminderHint()} ${manualReminderHint()}`;
+  return appointmentReminderNotice(updated, "aggiornato");
 }
 
 function sendRemindersTitle() {

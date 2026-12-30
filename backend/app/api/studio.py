@@ -14,7 +14,7 @@ from app.calendar.names import live_name_for_appointment, live_names_by_event_id
 from app.inbound import resolve_storage_key
 from app.phones import normalize_italian_mobile
 from app.privacy import display_code_for_hash, hash_phone, privacy_enabled, storage_key
-from app.reminder_scheduler import reminder_plan
+from app.reminder_scheduler import reminder_api_status
 from app.reminders import run_due_reminders
 from app.scheduling.availability import as_local, day_availability
 from app.scheduling.booking import (
@@ -86,6 +86,7 @@ def _appointment_out(item: Appointment, live_name: str = "") -> AppointmentOut:
         client_name = live_name or display
     else:
         client_name = item.client_name
+    reminder = reminder_api_status(item)
     return AppointmentOut(
         id=item.id,
         phone=_public_phone(item.phone, display),
@@ -101,8 +102,10 @@ def _appointment_out(item: Appointment, live_name: str = "") -> AppointmentOut:
         status=item.status,
         notes="" if privacy_enabled() else item.notes,
         reminder_sent_at=ensure_aware(item.reminder_sent_at) if item.reminder_sent_at else None,
-        reminder_trigger_at=reminder_plan(item)[0],
-        reminder_status=reminder_plan(item)[1],
+        reminder_trigger_at=reminder["reminder_trigger_at"],
+        reminder_scheduled_at=reminder["reminder_scheduled_at"],
+        reminder_retry_at=reminder["reminder_retry_at"],
+        reminder_status=str(reminder["reminder_status"] or ""),
     )
 
 

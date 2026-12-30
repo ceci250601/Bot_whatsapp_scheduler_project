@@ -62,6 +62,8 @@ class AppointmentOut(BaseModel):
     notes: str
     reminder_sent_at: datetime | None = None
     reminder_trigger_at: datetime | None = None
+    reminder_scheduled_at: datetime | None = None
+    reminder_retry_at: datetime | None = None
     reminder_status: str = ""
 
     model_config = {"from_attributes": True}

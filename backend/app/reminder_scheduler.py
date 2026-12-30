@@ -59,9 +59,71 @@ def reminder_plan(appointment: Appointment, *, now: datetime | None = None) -> t
     if start_at <= current:
         return None, "none"
     trigger = reminder_trigger_at(start_at)
+    retry_at = reminder_retry_at(appointment.id)
+    if retry_at is not None:
+        return trigger, "failed"
     if trigger <= current:
         return trigger, "due_now"
     return trigger, "scheduled"
+
+
+def reminder_retry_at(appointment_id: int) -> datetime | None:
+    with _lock:
+        if _retry_counts.get(appointment_id, 0) < 1:
+            return None
+        retry_at = _jobs.get(appointment_id)
+    return ensure_aware(retry_at) if retry_at is not None else None
+
+
+def reminder_api_status(
+    appointment: Appointment,
+    *,
+    now: datetime | None = None,
+) -> dict[str, datetime | str | None]:
+    """Stato reale del promemoria dopo l'eventuale invio immediato."""
+    settings = get_settings()
+    sent_at = ensure_aware(appointment.reminder_sent_at) if appointment.reminder_sent_at else None
+    scheduled_at = None
+    retry_at = None
+    trigger = None
+    if appointment.status == "confirmed":
+        trigger = reminder_trigger_at(appointment.start_at)
+
+    if not settings.reminders_enabled:
+        status = "disabled"
+    elif sent_at is not None:
+        status = "sent"
+        scheduled_at = trigger
+    elif appointment.status != "confirmed":
+        status = "none"
+    else:
+        current = ensure_aware(now or now_local())
+        start_at = ensure_aware(appointment.start_at)
+        retry_at = reminder_retry_at(appointment.id)
+        job_at = scheduled_jobs().get(appointment.id)
+        if retry_at is not None:
+            status = "failed"
+            scheduled_at = trigger
+        elif start_at <= current:
+            status = "none"
+        elif job_at is not None and trigger is not None and ensure_aware(job_at) == trigger:
+            status = "scheduled"
+            scheduled_at = trigger
+        elif trigger is not None and trigger > current:
+            status = "scheduled"
+            scheduled_at = trigger
+        else:
+            # Invio immediato già tentato: saltato o fallito senza altro retry.
+            status = "failed"
+            scheduled_at = trigger
+            retry_at = None
+    return {
+        "reminder_status": status,
+        "reminder_trigger_at": trigger if status != "disabled" else None,
+        "reminder_scheduled_at": scheduled_at,
+        "reminder_sent_at": sent_at,
+        "reminder_retry_at": retry_at,
+    }
 
 
 def cancel_reminder_job(appointment_id: int) -> None:
