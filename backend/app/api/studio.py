@@ -12,7 +12,7 @@ from app.models import Appointment, Conversation, Message, Service, WorkingHour
 from app.calendar import CalendarError
 from app.calendar.names import live_name_for_appointment, live_names_by_event_id
 from app.inbound import resolve_storage_key
-from app.phones import normalize_phone
+from app.phones import normalize_italian_mobile
 from app.privacy import display_code_for_hash, hash_phone, privacy_enabled, storage_key
 from app.reminders import run_due_reminders
 from app.scheduling.booking import BookingError, cancel_appointment, create_appointment, reschedule_appointment
@@ -261,9 +261,10 @@ def list_appointments(
 @router.post("/appointments", response_model=AppointmentOut)
 def create_appointment_api(payload: AppointmentCreate, db: Session = Depends(get_db)) -> AppointmentOut:
     try:
+        phone = normalize_italian_mobile(payload.phone)
         appointment = create_appointment(
             db,
-            phone=payload.phone,
+            phone=phone,
             client_name=payload.client_name,
             service_id=payload.service_id,
             start_at=payload.start_at,

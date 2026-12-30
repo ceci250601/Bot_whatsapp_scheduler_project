@@ -65,6 +65,8 @@ const state = {
   handover: false,
   error: "",
   reminderNotice: "",
+  agendaNotice: "",
+  appointmentForm: null,
 };
 
 function el(html) {
@@ -138,6 +140,47 @@ function romeDay(iso) {
 
 function clientLabel(item) {
   return item.client_name || item.profile_name || item.display_code || item.phone || "Cliente";
+}
+
+function normalizeItalianMobile(raw) {
+  let digits = String(raw || "").trim();
+  if (digits.toLowerCase().startsWith("whatsapp:")) {
+    digits = digits.split(":").slice(1).join(":").trim();
+  }
+  digits = digits.replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.length === 10 && digits.startsWith("3")) digits = `39${digits}`;
+  if (digits.length === 12 && digits.startsWith("393")) return digits;
+  return "";
+}
+
+function activeServices() {
+  return state.services.filter((item) => item.active);
+}
+
+function defaultAppointmentServiceId() {
+  const active = activeServices();
+  if (state.slotServiceId && active.some((item) => item.id === state.slotServiceId)) {
+    return state.slotServiceId;
+  }
+  return active[0]?.id || null;
+}
+
+function emptyAppointmentForm() {
+  return {
+    open: true,
+    serviceId: defaultAppointmentServiceId(),
+    day: state.selectedDay,
+    startAt: "",
+    clientName: "",
+    phone: "",
+    notes: "",
+    slots: [],
+    error: "",
+    loadingSlots: false,
+    submitting: false,
+    shouldFocus: true,
+  };
 }
 
 function privacyHint() {
@@ -265,8 +308,10 @@ function renderAgenda(body) {
       <button class="ghost" id="month-next" type="button">Mese successivo</button>
       <button class="ghost" id="month-today" type="button">Oggi</button>
       <button class="ghost" id="reload-agenda" type="button">Aggiorna</button>
+      <button class="primary" id="new-appointment" type="button">Nuovo appuntamento</button>
       <button class="primary" id="send-reminders" type="button">Invia promemoria</button>
     </div>
+    ${state.agendaNotice ? `<p class="notice" id="agenda-notice">${escapeHtml(state.agendaNotice)}</p>` : ""}
     ${state.reminderNotice ? `<p class="notice" id="reminder-notice">${escapeHtml(state.reminderNotice)}</p>` : ""}
     <div class="agenda-layout">
       <div class="calendar">
@@ -301,6 +346,7 @@ function renderAgenda(body) {
     await loadAll();
   });
   body.querySelector("#reload-agenda").addEventListener("click", loadAll);
+  body.querySelector("#new-appointment").addEventListener("click", openAppointmentForm);
   body.querySelector("#send-reminders").addEventListener("click", sendDueReminders);
 
   const grid = body.querySelector("#calendar-grid");
@@ -368,6 +414,221 @@ function renderAgenda(body) {
       await loadAll();
     });
     list.append(card);
+  }
+}
+
+async function loadAppointmentFormSlots() {
+  const form = state.appointmentForm;
+  if (!form?.open || !form.serviceId || !form.day) return;
+  form.loadingSlots = true;
+  form.error = "";
+  renderAppointmentForm();
+  try {
+    form.slots = await api.slots(form.serviceId, form.day);
+    if (form.startAt && !form.slots.some((slot) => slot.start_at === form.startAt)) {
+      form.startAt = "";
+    }
+  } catch (error) {
+    form.slots = [];
+    form.startAt = "";
+    form.error = error.message;
+  } finally {
+    form.loadingSlots = false;
+    renderAppointmentForm();
+  }
+}
+
+async function openAppointmentForm() {
+  state.agendaNotice = "";
+  state.appointmentForm = emptyAppointmentForm();
+  renderAppointmentForm();
+  await loadAppointmentFormSlots();
+}
+
+function closeAppointmentForm() {
+  state.appointmentForm = null;
+  renderAppointmentForm();
+}
+
+function renderAppointmentForm() {
+  document.querySelector("#appointment-modal")?.remove();
+  const form = state.appointmentForm;
+  if (!form?.open || state.tab !== "agenda") return;
+
+  const services = activeServices();
+  const horizon = state.settings?.booking_horizon_days;
+  const privacyNote = state.settings?.privacy_minimal_db
+    ? "Con la privacy attiva il nome e il telefono non restano in chiaro sul server: in agenda compare il codice Cliente #XXXX, oppure il nome letto da Google Calendar se è attivo."
+    : "Nome e telefono restano visibili in agenda.";
+  const modal = el(`
+    <div class="modal-backdrop" id="appointment-modal" role="presentation">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="appointment-form-title">
+        <div class="modal-header">
+          <h2 id="appointment-form-title">Nuovo appuntamento</h2>
+          <button class="ghost" id="appointment-form-close" type="button">Chiudi</button>
+        </div>
+        <p class="hint">Per prenotazioni prese al telefono o in studio. Non invia un WhatsApp di conferma: il promemoria parte dopo con lo scheduler o con Invia promemoria. ${escapeHtml(privacyNote)}</p>
+        <form class="appointment-form" id="appointment-form">
+          <label>
+            Servizio
+            <select name="service_id" required></select>
+          </label>
+          <label>
+            Giorno
+            <input name="day" type="date" required value="${escapeHtml(form.day)}" />
+          </label>
+          <fieldset class="slot-fieldset">
+            <legend>Orario libero</legend>
+            <div class="slot-picker" id="appointment-slots"></div>
+          </fieldset>
+          <label>
+            Nome cliente
+            <input name="client_name" required minlength="2" maxlength="120" value="${escapeHtml(form.clientName)}" placeholder="Nome e cognome" />
+          </label>
+          <label>
+            Telefono
+            <input name="phone" required value="${escapeHtml(form.phone)}" placeholder="+39 333 1234567" inputmode="tel" autocomplete="tel" />
+          </label>
+          <label class="full">
+            Note (facoltative)
+            <textarea name="notes" maxlength="500" rows="2" placeholder="Preferenze o dettagli utili">${escapeHtml(form.notes)}</textarea>
+          </label>
+          <p class="error full" id="appointment-form-error">${escapeHtml(form.error)}</p>
+          <div class="modal-actions">
+            <button class="ghost" id="appointment-form-cancel" type="button">Annulla</button>
+            <button class="primary" type="submit" ${form.submitting ? "disabled" : ""}>${form.submitting ? "Salvataggio…" : "Salva appuntamento"}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `);
+
+  const serviceSelect = modal.querySelector("select[name=service_id]");
+  if (!services.length) {
+    serviceSelect.append(el(`<option value="">Nessun servizio attivo</option>`));
+    serviceSelect.disabled = true;
+  } else {
+    for (const service of services) {
+      serviceSelect.append(
+        el(`<option value="${service.id}" ${service.id === form.serviceId ? "selected" : ""}>${escapeHtml(service.name)} (${service.duration_minutes} min)</option>`),
+      );
+    }
+  }
+
+  const slotBox = modal.querySelector("#appointment-slots");
+  if (form.loadingSlots) {
+    slotBox.innerHTML = `<p class="empty">Caricamento degli orari liberi…</p>`;
+  } else if (!form.slots.length) {
+    const horizonHint = horizon
+      ? ` Gli slot sono calcolati fino a ${horizon} giorni in avanti, con il preavviso minimo dello studio.`
+      : "";
+    slotBox.innerHTML = `<p class="empty">Nessuno slot libero per questo giorno.${escapeHtml(horizonHint)}</p>`;
+  } else {
+    for (const slot of form.slots) {
+      const chip = el(`
+        <button type="button" class="slot-chip ${slot.start_at === form.startAt ? "selected" : ""}">${escapeHtml(slot.label)}</button>
+      `);
+      chip.addEventListener("click", () => {
+        form.startAt = slot.start_at;
+        form.error = "";
+        renderAppointmentForm();
+      });
+      slotBox.append(chip);
+    }
+  }
+
+  const syncFields = () => {
+    form.serviceId = Number(serviceSelect.value) || null;
+    form.day = modal.querySelector("input[name=day]").value;
+    form.clientName = modal.querySelector("input[name=client_name]").value;
+    form.phone = modal.querySelector("input[name=phone]").value;
+    form.notes = modal.querySelector("textarea[name=notes]").value;
+  };
+
+  modal.querySelector("#appointment-form-close").addEventListener("click", closeAppointmentForm);
+  modal.querySelector("#appointment-form-cancel").addEventListener("click", closeAppointmentForm);
+  modal.addEventListener("click", (event) => {
+    if (event.target === modal) closeAppointmentForm();
+  });
+  modal.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeAppointmentForm();
+  });
+  serviceSelect.addEventListener("change", async () => {
+    syncFields();
+    form.startAt = "";
+    await loadAppointmentFormSlots();
+  });
+  modal.querySelector("input[name=day]").addEventListener("change", async () => {
+    syncFields();
+    form.startAt = "";
+    await loadAppointmentFormSlots();
+  });
+  modal.querySelector("#appointment-form").addEventListener("input", syncFields);
+  modal.querySelector("#appointment-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    syncFields();
+    await submitAppointmentForm();
+  });
+
+  document.body.append(modal);
+  if (form.error) {
+    const card = modal.querySelector(".modal-card");
+    if (card) card.scrollTop = card.scrollHeight;
+  } else if (form.shouldFocus) {
+    form.shouldFocus = false;
+    modal.querySelector("select[name=service_id]")?.focus();
+  }
+}
+
+async function submitAppointmentForm() {
+  const form = state.appointmentForm;
+  if (!form) return;
+  form.error = "";
+  if (!form.serviceId) {
+    form.error = "Scegli un servizio attivo.";
+    renderAppointmentForm();
+    return;
+  }
+  if (!form.startAt) {
+    form.error = "Scegli un orario libero.";
+    renderAppointmentForm();
+    return;
+  }
+  if (String(form.clientName || "").trim().length < 2) {
+    form.error = "Inserisci un nome valido.";
+    renderAppointmentForm();
+    return;
+  }
+  if (!normalizeItalianMobile(form.phone)) {
+    form.error = "Numero di telefono non valido. Inserisci un cellulare italiano, con o senza +39.";
+    renderAppointmentForm();
+    return;
+  }
+  form.submitting = true;
+  renderAppointmentForm();
+  try {
+    const created = await api.createAppointment({
+      phone: form.phone.trim(),
+      client_name: form.clientName.trim(),
+      service_id: form.serviceId,
+      start_at: form.startAt,
+      notes: form.notes.trim(),
+    });
+    const createdDay = romeDay(created.start_at);
+    state.selectedDay = createdDay;
+    state.day = createdDay;
+    state.calendarMonth = monthKey(createdDay);
+    state.appointmentForm = null;
+    state.agendaNotice = "Appuntamento salvato. Nessun messaggio WhatsApp è stato inviato: usa Invia promemoria quando vuoi avvisare la cliente.";
+    await loadAll();
+  } catch (error) {
+    form.submitting = false;
+    form.error = error.message;
+    if (/non è più disponibile/i.test(error.message)) {
+      await loadAppointmentFormSlots();
+      form.error = error.message;
+    }
+    renderAppointmentForm();
   }
 }
 
@@ -677,6 +938,7 @@ async function loadAll() {
     await refreshDashboard();
     renderChat();
     if (state.tab !== "chat") renderDashboard();
+    renderAppointmentForm();
     renderHandoverUi();
     showPanels();
     syncTabs();
@@ -772,6 +1034,7 @@ function mount() {
     button.addEventListener("click", async () => {
       state.tab = button.dataset.tab;
       state.error = "";
+      if (state.tab !== "agenda") state.appointmentForm = null;
       syncTabs();
       showPanels();
       showError();

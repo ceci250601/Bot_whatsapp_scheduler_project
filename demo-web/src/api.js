@@ -1,3 +1,18 @@
+function formatDetail(detail) {
+  if (!detail) return "Errore di rete";
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item.msg === "string") return item.msg;
+        return JSON.stringify(item);
+      })
+      .join(" ");
+  }
+  return JSON.stringify(detail);
+}
+
 async function request(path, options = {}) {
   const response = await fetch(path, {
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
@@ -7,7 +22,7 @@ async function request(path, options = {}) {
     let detail = "Errore di rete";
     try {
       const body = await response.json();
-      detail = body.detail || JSON.stringify(body);
+      detail = formatDetail(body.detail || body);
     } catch {
       detail = await response.text();
     }
@@ -44,6 +59,8 @@ export const api = {
     const suffix = query.toString() ? `?${query.toString()}` : "";
     return request(`/api/agenda${suffix}`);
   },
+  createAppointment: (payload) =>
+    request("/api/appointments", { method: "POST", body: JSON.stringify(payload) }),
   cancelAppointment: (id) => request(`/api/appointments/${id}/cancel`, { method: "POST" }),
   slots: (serviceId, day) => request(`/api/slots?service_id=${serviceId}&day=${day}`),
   conversations: () => request("/api/conversations"),

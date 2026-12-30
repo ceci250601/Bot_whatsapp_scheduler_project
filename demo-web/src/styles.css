@@ -125,7 +125,7 @@ button { cursor: pointer; }
   background: #f7f3ea;
   border-bottom: 1px solid var(--line);
 }
-.sim-controls input, .composer input, .operator-box input, .dash-toolbar input, .dash-toolbar select, .service-form input {
+.sim-controls input, .composer input, .operator-box input, .dash-toolbar input, .dash-toolbar select, .service-form input, .appointment-form input, .appointment-form select, .appointment-form textarea {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -335,10 +335,97 @@ button { cursor: pointer; }
 .hint { color: var(--muted); margin: 0 0 12px; }
 .error { color: var(--danger); margin: 8px 0; }
 
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(28, 42, 36, 0.46);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 40;
+}
+.modal-card {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.modal-header h2 {
+  margin: 0;
+  font-family: Fraunces, serif;
+  font-size: 1.35rem;
+}
+.appointment-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.appointment-form label,
+.slot-fieldset {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--leaf-dark);
+}
+.appointment-form .full,
+.slot-fieldset,
+.modal-actions {
+  grid-column: 1 / -1;
+}
+.slot-fieldset {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 10px 12px 12px;
+  margin: 0;
+}
+.slot-fieldset legend { padding: 0 6px; }
+.slot-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 168px;
+  overflow: auto;
+  padding-right: 4px;
+}
+.slot-chip {
+  border: 1px solid #cfe3d8;
+  background: white;
+  color: var(--leaf-dark);
+  border-radius: 999px;
+  padding: 7px 11px;
+}
+.slot-chip.selected {
+  background: var(--leaf);
+  color: white;
+  border-color: var(--leaf);
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#appointment-form-error:empty { display: none; }
+
 @media (max-width: 980px) {
   .layout { height: auto; min-height: calc(100vh - 180px); }
   .phone, .dashboard { min-height: 720px; }
-  .hour-row, .service-form { grid-template-columns: 1fr; }
+  .hour-row, .service-form, .appointment-form { grid-template-columns: 1fr; }
+  .slot-picker { max-height: 148px; }
+  .modal-card { padding: 14px; }
   .calendar-cell, .calendar-cell.empty-cell { min-height: 84px; }
   .calendar-weekdays span { min-height: auto; }
   .calendar-count { display: inline-block; }
