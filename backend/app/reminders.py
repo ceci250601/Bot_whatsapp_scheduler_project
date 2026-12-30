@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -15,14 +16,17 @@ from app.inbound import store_message
 from app.models import Appointment, Conversation, utcnow
 from app.phones import normalize_phone
 from app.privacy import looks_like_hash, privacy_enabled
-from app.timeutils import combine_local, ensure_aware, format_day, format_time, now_local, tz
+from app.timeutils import combine_local, ensure_aware, format_datetime, format_day, format_time, now_local, tz
 from app.whatsapp.cloud import CloudApiTransport
 from app.whatsapp.factory import get_transport
+from app.whatsapp.twilio import TwilioTransport
 from app.whatsapp.types import text_message
 
 logger = logging.getLogger(__name__)
 
 _PHONE_LINE = re.compile(r"(?im)^(?:Telefono|Tel\.?|Phone)\s*:\s*(\+?[\d\s()./-]{8,})\s*$")
+DEFAULT_TWILIO_REMINDER_VARIABLES = {"1": "date", "2": "time"}
+TWILIO_REMINDER_FIELDS = ("date", "time", "service", "studio", "datetime")
 
 
 @dataclass
@@ -43,6 +47,12 @@ class ReminderRunResult:
         }
 
 
+def _service_name(appointment: Appointment, *, fallback: str = "il trattamento") -> str:
+    if appointment.service is not None:
+        return appointment.service.name
+    return appointment.service_name or fallback
+
+
 def reminder_message(appointment: Appointment, *, now: datetime | None = None) -> str:
     settings = get_settings()
     local_start = ensure_aware(appointment.start_at)
@@ -55,16 +65,53 @@ def reminder_message(appointment: Appointment, *, now: datetime | None = None) -
         when = f"domani {format_day(day)}"
     else:
         when = format_day(day)
-    service_name = (
-        appointment.service.name
-        if appointment.service is not None
-        else (appointment.service_name or "il trattamento")
-    )
+    service_name = _service_name(appointment)
     return (
         f"Promemoria: {when} alle {format_time(local_start)} hai il tuo appuntamento "
         f"per {service_name} presso {settings.studio_name}. "
         f"Se hai bisogno di spostarlo o annullarlo, scrivi MENU."
     )
+
+
+def reminder_template_fields(appointment: Appointment) -> dict[str, str]:
+    settings = get_settings()
+    local_start = ensure_aware(appointment.start_at)
+    return {
+        "date": format_day(local_start.date()),
+        "time": format_time(local_start),
+        "service": _service_name(appointment, fallback="trattamento"),
+        "studio": settings.studio_name,
+        "datetime": format_datetime(local_start),
+    }
+
+
+def parse_twilio_content_variable_mapping(raw: str | None) -> dict[str, str]:
+    text = (raw or "").strip()
+    if not text:
+        return dict(DEFAULT_TWILIO_REMINDER_VARIABLES)
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError("TWILIO_REMINDER_CONTENT_VARIABLES deve essere un JSON oggetto") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("TWILIO_REMINDER_CONTENT_VARIABLES deve essere un JSON oggetto")
+    mapping: dict[str, str] = {}
+    for key, value in parsed.items():
+        field = str(value).strip()
+        if field not in TWILIO_REMINDER_FIELDS:
+            allowed = ", ".join(TWILIO_REMINDER_FIELDS)
+            raise ValueError(
+                f"Campo template Twilio non supportato: {field}. Valori ammessi: {allowed}"
+            )
+        mapping[str(key)] = field
+    return mapping
+
+
+def twilio_reminder_content_variables(appointment: Appointment) -> dict[str, str]:
+    settings = get_settings()
+    mapping = parse_twilio_content_variable_mapping(settings.twilio_reminder_content_variables)
+    fields = reminder_template_fields(appointment)
+    return {key: fields[field] for key, field in mapping.items()}
 
 
 def extract_phone_from_calendar_event(event: dict | None) -> str | None:
@@ -211,19 +258,40 @@ def _deliver(db: Session, appointment: Appointment, phone: str, body: str) -> No
         if not isinstance(transport, CloudApiTransport):
             raise RuntimeError("Trasporto Cloud API non disponibile per il template di promemoria")
         local_start = ensure_aware(appointment.start_at)
-        service_name = (
-            appointment.service.name
-            if appointment.service is not None
-            else (appointment.service_name or "trattamento")
-        )
         transport.send_template(
             phone,
             name=template_name,
             language=settings.whatsapp_reminder_template_lang or "it",
-            body_parameters=[service_name, format_day(local_start.date()), format_time(local_start)],
+            body_parameters=[
+                _service_name(appointment, fallback="trattamento"),
+                format_day(local_start.date()),
+                format_time(local_start),
+            ],
         )
         return
-    transport.send(phone, text_message(body))
+
+    content_sid = (settings.twilio_reminder_content_sid or "").strip()
+    if settings.is_twilio_sandbox and content_sid:
+        if not isinstance(transport, TwilioTransport):
+            raise RuntimeError("Trasporto Twilio non disponibile per il template di promemoria")
+        result = transport.send_content(
+            phone,
+            content_sid=content_sid,
+            content_variables=twilio_reminder_content_variables(appointment),
+        )
+        _ensure_delivery_succeeded(result)
+        return
+
+    result = transport.send(phone, text_message(body))
+    _ensure_delivery_succeeded(result)
+
+
+def _ensure_delivery_succeeded(result: dict | None) -> None:
+    if isinstance(result, dict) and result.get("skipped"):
+        raise RuntimeError(
+            "Invio Twilio saltato: TWILIO_ACCOUNT_SID e TWILIO_AUTH_TOKEN sono obbligatori "
+            "per recapitare il promemoria"
+        )
 
 
 def run_due_reminders(

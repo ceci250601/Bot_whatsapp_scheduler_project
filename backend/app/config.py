@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     twilio_auth_token: str = ""
     twilio_whatsapp_from: str = "whatsapp:+14155238886"
     twilio_webhook_url: str = ""
+    twilio_reminder_content_sid: str = ""
+    twilio_reminder_content_variables: str = '{"1":"date","2":"time"}'
 
     slot_step_minutes: int = 10
     booking_horizon_days: int = 14
@@ -55,6 +57,8 @@ class Settings(BaseSettings):
         "public_base_url",
         "studio_address",
         "calendar_link_secret",
+        "twilio_reminder_content_sid",
+        "twilio_reminder_content_variables",
         mode="before",
     )
     @classmethod

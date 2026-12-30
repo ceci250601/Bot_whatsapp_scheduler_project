@@ -162,7 +162,9 @@ La cifratura in transito è già gestita da HTTPS. `TWILIO_AUTH_TOKEN` **non cif
 
 ### Limite noto: Twilio One Console Trial (`Errore 21654 — ContentSid Required`)
 
-Sugli account Trial della nuova **Twilio One Console** (`Try out WhatsApp`), Twilio blocca sia le risposte TwiML dirette sia l'invio di messaggi di testo libero (`Body`) tramite API REST. La chiamata torna `400 Bad Request` con codice **`21654` (`ContentSid Required`)**. Finché l'account non viene aggiornato, Twilio accetta solo i template fissi pre-approvati di prova: il bot può ricevere i tuoi messaggi, ma la risposta libera spesso **non arriva sul telefono**.
+Sugli account Trial della nuova **Twilio One Console** (`Try out WhatsApp`), Twilio blocca sia le risposte TwiML dirette sia l'invio di messaggi di testo libero (`Body`) tramite API REST. La chiamata torna `400 Bad Request` con codice **`21654` (`ContentSid Required`)**. Finché l'account non viene aggiornato, Twilio accetta solo i template Content pre-approvati di prova: il bot può ricevere i tuoi messaggi, ma la risposta libera della conversazione spesso **non arriva sul telefono**.
+
+Il **promemoria automatico** può invece partire davvero sul WhatsApp di prova: imposta `TWILIO_REMINDER_CONTENT_SID` sul SID del template e, se serve, `TWILIO_REMINDER_CONTENT_VARIABLES`. In quel caso il backend invia `ContentSid` + `ContentVariables` e **non** usa `Body`. Istruzioni passo passo nella sezione **Test reale del promemoria con Twilio Trial**.
 
 Trucco pratico per il debug locale, anche con questo limite:
 
@@ -403,7 +405,9 @@ Con la Cloud API i messaggi di testo libero partono solo se la cliente ha scritt
 2. Attendi l'approvazione di Meta.
 3. Imposta `WHATSAPP_REMINDER_TEMPLATE_NAME=promemoria_appuntamento` e `WHATSAPP_REMINDER_TEMPLATE_LANG=it`.
 
-Se il nome template è vuoto, il backend invia il testo del promemoria. Twilio Sandbox usa sempre il testo semplice.
+Se il nome template è vuoto, il backend invia il testo del promemoria.
+
+Con `WHATSAPP_MODE=twilio_sandbox`, se `TWILIO_REMINDER_CONTENT_SID` è valorizzato il promemoria parte come template Content Twilio (`ContentSid` + `ContentVariables`). Se il SID è vuoto, resta l'invio in testo libero (`Body`), utile sulla Sandbox legacy o su un account Twilio aggiornato. Sulla One Console Trial il testo libero viene rifiutato con errore `21654`.
 
 ### Prova immediata dalla demo
 
@@ -412,7 +416,60 @@ Se il nome template è vuoto, il backend invia il testo del promemoria. Twilio S
 3. Apri **Agenda studio**, seleziona la data dell'appuntamento e tocca **Invia promemoria**.
 4. Controlla il banner con il numero di promemoria inviati, il badge **Promemoria inviato** e il messaggio nella scheda **Chat**.
 
-Lo stesso invio manuale è disponibile con `POST /api/reminders/run`. Senza parametri usa solo la finestra `REMINDER_HOURS_BEFORE`. Con `include_tomorrow=true` include anche gli appuntamenti di domani, utile per i test.
+Lo stesso invio manuale è disponibile con `POST /api/reminders/run`. Senza parametri usa solo la finestra `REMINDER_HOURS_BEFORE`. Con `include_tomorrow=true` include anche gli appuntamenti di domani, utile per i test. Funziona anche con `WHATSAPP_MODE=twilio_sandbox`.
+
+### Test reale del promemoria con Twilio Trial
+
+Questa prova manda il promemoria sul **tuo WhatsApp reale** tramite Twilio Try out WhatsApp, senza aspettare 20 ore. Sulla One Console Trial serve un template Content: il testo libero non viene consegnato.
+
+1. Completa la sezione **Test dal telefono con Twilio Try out WhatsApp** (account, join del telefono, tunnel HTTPS, webhook).
+2. In `.env` imposta almeno:
+
+```bash
+WHATSAPP_MODE=twilio_sandbox
+TWILIO_ACCOUNT_SID=ACxxxxxxxx
+TWILIO_AUTH_TOKEN=il-tuo-auth-token
+TWILIO_WHATSAPP_FROM=whatsapp:+49xxxxxxxxxx
+TWILIO_WEBHOOK_URL=https://TUO-SOTTODOMINIO/webhook/twilio
+REMINDERS_ENABLED=true
+REMINDER_HOURS_BEFORE=20
+REMINDER_CHECK_INTERVAL_SECONDS=300
+TWILIO_REMINDER_CONTENT_SID=HXxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+TWILIO_REMINDER_CONTENT_VARIABLES={"1":"date","2":"time"}
+```
+
+   `TWILIO_WHATSAPP_FROM` deve essere il **numero di test mostrato nella tua console Twilio**, in formato `whatsapp:+...`. I numeri della One Console Trial sono diversi dal numero legacy `+14155238886`: se lasci il default della Sandbox, Twilio rifiuta l'invio.
+
+3. Per recapitare il messaggio serve il telefono in chiaro. Scegli una delle due strade:
+   - **prova locale semplice:** `PRIVACY_MINIMAL_DB=false` (il numero resta sull'appuntamento);
+   - **privacy attiva:** `PRIVACY_MINIMAL_DB=true` e `GOOGLE_CALENDAR_ENABLED=true`, così il numero viene letto dall'evento Calendar al momento dell'invio.
+4. Nella console Twilio apri il template Content che vuoi usare per il promemoria. Copia il **Content SID** (inizia di solito con `HX`) e annota le variabili del corpo, ad esempio `{{1}}` e `{{2}}`. Non serve un percorso di menu preciso: SID e variabili sono visibili nei dettagli del template. Adatta `TWILIO_REMINDER_CONTENT_VARIABLES` ai campi del template. Campi disponibili: `date` (es. `giovedì 31 dicembre`), `time` (es. `10:00`), `service`, `studio`, `datetime` (es. `giovedì 31 dicembre alle 10:00`). Il default `{"1":"date","2":"time"}` va bene se il template ha data e ora in quest'ordine.
+5. Riavvia lo stack: `docker compose up --build -d`.
+6. Scegli uno slot libero circa **19 ore** dopo l'ora attuale, dentro gli orari dello studio (`GET /api/slots`). Con anticipo di 20 ore l'appuntamento entra subito nella finestra del promemoria. Elenca i servizi e gli slot, poi crea l'appuntamento sul **tuo** numero:
+
+```bash
+curl "http://localhost:8001/api/services"
+curl "http://localhost:8001/api/slots?service_id=1&day=AAAA-MM-GG"
+curl -X POST http://localhost:8001/api/appointments \
+  -H "Content-Type: application/json" \
+  -d '{"phone":"+39XXXXXXXXXX","client_name":"Test Promemoria","service_id":1,"start_at":"AAAA-MM-GGTHH:MM:00+01:00"}'
+```
+
+   Sostituisci telefono, giorno e ora. `start_at` deve essere uno slot restituito da `/api/slots` (passo 10 minuti, preavviso minimo 60 minuti). In estate usa `+02:00`.
+7. Attendi al massimo `REMINDER_CHECK_INTERVAL_SECONDS` (default 300, cioè 5 minuti). In alternativa lancia subito:
+
+```bash
+curl -X POST "http://localhost:8001/api/reminders/run"
+```
+
+8. Cosa aspettarsi:
+   - sul telefono arriva il template Twilio, con data e ora dell'appuntamento;
+   - la risposta di `/api/reminders/run` ha `"sent": 1`;
+   - in agenda compare il badge **Promemoria inviato**;
+   - nei log del backend (`docker compose logs -f backend`) compare `Invio template Twilio ContentSid=HX...` e, in caso di errore, `Invio Twilio fallito (400):` seguito dal corpo della risposta Twilio (ad esempio `21654` / `ContentSid Required` se manca il template, oppure un errore sul mittente se `TWILIO_WHATSAPP_FROM` non è il numero della tua console).
+9. Se l'invio fallisce, `reminder_sent_at` resta vuoto e il tentativo può essere ripetuto. Se il log dice che il telefono non è recapitabile, controlla `PRIVACY_MINIMAL_DB` e Calendar come al punto 3.
+
+Le risposte conversazionali del bot (menu, conferma prenotazione) restano soggette al limite Trial sul testo libero. Questa prova verifica in modo realistico solo il **promemoria automatico**.
 
 ### Variabili
 
@@ -423,6 +480,8 @@ Lo stesso invio manuale è disponibile con `POST /api/reminders/run`. Senza para
 | `REMINDER_CHECK_INTERVAL_SECONDS` | `300` | Ogni quanti secondi lo scheduler ricontrolla gli appuntamenti |
 | `WHATSAPP_REMINDER_TEMPLATE_NAME` | vuoto | Nome del template Utility Meta; se valorizzato la Cloud API invia il template |
 | `WHATSAPP_REMINDER_TEMPLATE_LANG` | `it` | Lingua del template |
+| `TWILIO_REMINDER_CONTENT_SID` | vuoto | Content SID del template Twilio per il promemoria; se valorizzato in `twilio_sandbox` l'invio usa `ContentSid` |
+| `TWILIO_REMINDER_CONTENT_VARIABLES` | `{"1":"date","2":"time"}` | Mappa JSON dalle variabili del template ai campi `date`, `time`, `service`, `studio`, `datetime` |
 
 ## Passare dal numero di test Meta alla Cloud API
 
@@ -509,8 +568,10 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `GRAPH_API_VERSION` | `v22.0` | Versione Graph API |
 | `TWILIO_ACCOUNT_SID` | vuoto | Username dell'API Twilio; con il token abilita l'invio REST delle risposte |
 | `TWILIO_AUTH_TOKEN` | vuoto | Password dell'API Twilio (non cifra i messaggi). Se presente verifica `X-Twilio-Signature` e, con il SID, abilita l'invio REST; se vuoto il webhook usa il fallback TwiML |
-| `TWILIO_WHATSAPP_FROM` | `whatsapp:+14155238886` | Mittente WhatsApp: usa il numero di test mostrato in Try out WhatsApp (es. `whatsapp:+49...`) |
+| `TWILIO_WHATSAPP_FROM` | `whatsapp:+14155238886` | Mittente WhatsApp: usa il numero di test mostrato **nella tua** console Twilio. Sulla One Console Trial è spesso un numero `+49...`, diverso dalla Sandbox legacy `+14155238886` |
 | `TWILIO_WEBHOOK_URL` | vuoto | URL pubblico esatto di `/webhook/twilio` |
+| `TWILIO_REMINDER_CONTENT_SID` | vuoto | Content SID del template Twilio per i promemoria (necessario sulla One Console Trial) |
+| `TWILIO_REMINDER_CONTENT_VARIABLES` | `{"1":"date","2":"time"}` | Mappa JSON variabili template → `date`, `time`, `service`, `studio`, `datetime` |
 | `PRIVACY_MINIMAL_DB` | `true` | Se true, niente telefoni/nomi in chiaro sul DB |
 | `PRIVACY_HASH_PEPPER` | valore di sviluppo | Segreto HMAC per `phone_hash` |
 | `GOOGLE_CALENDAR_ENABLED` | `false` | Attiva sync e blocchi da Google Calendar |
@@ -531,6 +592,8 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `REMINDER_CHECK_INTERVAL_SECONDS` | `300` | Intervallo del controllo automatico |
 | `WHATSAPP_REMINDER_TEMPLATE_NAME` | vuoto | Template Utility Meta per i promemoria fuori dalla finestra 24 ore |
 | `WHATSAPP_REMINDER_TEMPLATE_LANG` | `it` | Lingua del template promemoria |
+| `TWILIO_REMINDER_CONTENT_SID` | vuoto | Template Content Twilio per i promemoria in modalità `twilio_sandbox` |
+| `TWILIO_REMINDER_CONTENT_VARIABLES` | `{"1":"date","2":"time"}` | Mappa delle variabili del template Twilio |
 | `BACKEND_PORT` | `8001` | Porta host del backend |
 | `DEMO_WEB_PORT` | `8080` | Porta host della demo |
 | `POSTGRES_PORT` | `5432` | Porta host di Postgres |
@@ -592,7 +655,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, eliminazione definitiva dei servizi, promemoria automatici e link calendario (Google e file `.ics`).
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, eliminazione definitiva dei servizi, promemoria automatici (incluso l'invio Twilio con `ContentSid`) e link calendario (Google e file `.ics`).
 
 ## Sviluppo senza Docker
 

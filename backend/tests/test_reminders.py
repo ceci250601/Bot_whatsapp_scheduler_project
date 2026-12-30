@@ -1,11 +1,21 @@
+import json
 from datetime import datetime, timedelta
+
+import httpx
 
 from app.calendar.factory import memory_calendar, reset_calendar_client
 from app.config import get_settings
 from app.models import Appointment, Conversation, Message
 from app.privacy import clear_sessions, hash_phone
-from app.reminders import run_due_reminders, select_due_appointments
+from app.reminders import (
+    parse_twilio_content_variable_mapping,
+    reminder_template_fields,
+    run_due_reminders,
+    select_due_appointments,
+    twilio_reminder_content_variables,
+)
 from app.scheduling.booking import create_appointment, reschedule_appointment
+from app.timeutils import format_datetime, format_day, format_time
 from tests.conftest import FROZEN_NOW, ROME, make_appointment
 
 PHONE = "393339990001"
@@ -283,3 +293,237 @@ def test_reminders_run_endpoint(client, db, plantare, monkeypatch):
 
     third = client.post("/api/reminders/run", params={"include_tomorrow": True})
     assert third.json()["sent"] == 0
+
+
+class _FakeTwilioResponse:
+    def __init__(self, status_code: int = 201, payload: dict | None = None, text: str = "{}"):
+        self.status_code = status_code
+        self._payload = payload or {"sid": "SMreminder"}
+        self.text = text
+        self.request = httpx.Request("POST", "https://api.twilio.com/Messages.json")
+
+    def json(self):
+        return self._payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise httpx.HTTPStatusError(
+                f"HTTP {self.status_code}",
+                request=self.request,
+                response=httpx.Response(self.status_code, request=self.request, text=self.text),
+            )
+
+
+def _install_fake_twilio_client(monkeypatch, calls: list, *, status_code: int = 201, text: str = "{}"):
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, data=None, auth=None):
+            calls.append({"url": url, "data": data, "auth": auth})
+            if status_code >= 400:
+                return _FakeTwilioResponse(status_code=status_code, text=text)
+            return _FakeTwilioResponse()
+
+    monkeypatch.setattr("app.whatsapp.twilio.httpx.Client", FakeClient)
+
+
+def _enable_twilio(monkeypatch, *, content_sid: str = "", variables: str | None = None) -> None:
+    monkeypatch.setenv("WHATSAPP_MODE", "twilio_sandbox")
+    monkeypatch.setenv("PRIVACY_MINIMAL_DB", "false")
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "ACtestsid")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-secret")
+    monkeypatch.setenv("TWILIO_WHATSAPP_FROM", "whatsapp:+491588860000")
+    if content_sid:
+        monkeypatch.setenv("TWILIO_REMINDER_CONTENT_SID", content_sid)
+    else:
+        monkeypatch.delenv("TWILIO_REMINDER_CONTENT_SID", raising=False)
+    if variables is not None:
+        monkeypatch.setenv("TWILIO_REMINDER_CONTENT_VARIABLES", variables)
+    get_settings.cache_clear()
+
+
+def test_twilio_reminder_template_fields_are_italian(db, plantare):
+    appointment = make_appointment(db, plantare, _due_start(9), phone="393331110113")
+    fields = reminder_template_fields(appointment)
+    local_start = _due_start(9)
+    assert fields["date"] == format_day(local_start.date())
+    assert fields["time"] == format_time(local_start)
+    assert fields["service"] == plantare.name
+    assert fields["studio"] == get_settings().studio_name
+    assert fields["datetime"] == format_datetime(local_start)
+    assert "dicembre" in fields["date"]
+    assert fields["time"] == "17:00"
+
+
+def test_twilio_content_variable_mapping_defaults_and_custom(db, plantare, monkeypatch):
+    appointment = make_appointment(db, plantare, _due_start(9), phone="393331110114")
+    assert parse_twilio_content_variable_mapping("") == {"1": "date", "2": "time"}
+    mapped = twilio_reminder_content_variables(appointment)
+    assert mapped == {
+        "1": format_day(_due_start(9).date()),
+        "2": "17:00",
+    }
+
+    monkeypatch.setenv(
+        "TWILIO_REMINDER_CONTENT_VARIABLES",
+        '{"1":"service","2":"datetime","3":"studio"}',
+    )
+    get_settings.cache_clear()
+    custom = twilio_reminder_content_variables(appointment)
+    assert custom["1"] == plantare.name
+    assert custom["2"] == format_datetime(_due_start(9))
+    assert custom["3"] == get_settings().studio_name
+
+
+def test_twilio_reminder_uses_content_sid_payload(db, plantare, monkeypatch):
+    _enable_twilio(monkeypatch, content_sid="HXreminder123")
+    appointment = make_appointment(db, plantare, _due_start(9), phone="whatsapp:+393331110115")
+    calls: list[dict] = []
+    _install_fake_twilio_client(monkeypatch, calls)
+
+    result = run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert result.sent == 1
+    assert appointment.reminder_sent_at is not None
+    assert len(calls) == 1
+    payload = calls[0]["data"]
+    assert payload["From"] == "whatsapp:+491588860000"
+    assert payload["To"] == "whatsapp:+393331110115"
+    assert payload["ContentSid"] == "HXreminder123"
+    assert "Body" not in payload
+    variables = json.loads(payload["ContentVariables"])
+    assert variables["1"] == format_day(_due_start(9).date())
+    assert variables["2"] == "17:00"
+    assert calls[0]["auth"] == ("ACtestsid", "twilio-secret")
+
+
+def test_twilio_reminder_custom_variable_mapping_in_payload(db, plantare, monkeypatch):
+    _enable_twilio(
+        monkeypatch,
+        content_sid="HXcustom",
+        variables='{"1":"service","2":"time","3":"studio"}',
+    )
+    make_appointment(db, plantare, _due_start(9), phone="393331110116")
+    calls: list[dict] = []
+    _install_fake_twilio_client(monkeypatch, calls)
+
+    result = run_due_reminders(db, now=FROZEN_NOW)
+    assert result.sent == 1
+    variables = json.loads(calls[0]["data"]["ContentVariables"])
+    assert variables == {"1": plantare.name, "2": "17:00", "3": get_settings().studio_name}
+
+
+def test_twilio_reminder_falls_back_to_body_when_content_sid_unset(db, plantare, monkeypatch):
+    _enable_twilio(monkeypatch)
+    appointment = make_appointment(db, plantare, _due_start(4), phone="393331110117")
+    calls: list[dict] = []
+    _install_fake_twilio_client(monkeypatch, calls)
+
+    result = run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert result.sent == 1
+    assert appointment.reminder_sent_at is not None
+    payload = calls[0]["data"]
+    assert "Body" in payload
+    assert "Promemoria:" in payload["Body"]
+    assert "ContentSid" not in payload
+    assert "ContentVariables" not in payload
+    assert payload["To"] == "whatsapp:+393331110117"
+
+
+def test_twilio_400_does_not_mark_reminder_sent(db, plantare, monkeypatch, caplog):
+    _enable_twilio(monkeypatch, content_sid="HXreminder123")
+    appointment = make_appointment(db, plantare, _due_start(5), phone="393331110118")
+    calls: list[dict] = []
+    error_body = '{"code":21654,"message":"ContentSid Required"}'
+    _install_fake_twilio_client(monkeypatch, calls, status_code=400, text=error_body)
+
+    with caplog.at_level("ERROR"):
+        result = run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert result.failed == 1
+    assert result.sent == 0
+    assert appointment.reminder_sent_at is None
+    assert "Invio Twilio fallito (400)" in caplog.text
+    assert "21654" in caplog.text
+    assert "ContentSid Required" in caplog.text
+
+
+def test_twilio_privacy_calendar_resolves_phone_for_reminder(db, plantare, monkeypatch):
+    monkeypatch.setenv("PRIVACY_MINIMAL_DB", "true")
+    monkeypatch.setenv("PRIVACY_HASH_PEPPER", "test-pepper")
+    monkeypatch.setenv("GOOGLE_CALENDAR_ENABLED", "true")
+    monkeypatch.setenv("GOOGLE_CALENDAR_ADAPTER", "memory")
+    monkeypatch.setenv("WHATSAPP_MODE", "twilio_sandbox")
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "ACtestsid")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-secret")
+    monkeypatch.setenv("TWILIO_REMINDER_CONTENT_SID", "HXprivacy")
+    get_settings.cache_clear()
+    reset_calendar_client()
+    clear_sessions()
+
+    appointment = create_appointment(
+        db,
+        phone=PHONE,
+        client_name=NAME,
+        service_id=plantare.id,
+        start_at=_due_start(7),
+        now=FROZEN_NOW,
+    )
+    clear_sessions()
+    calls: list[dict] = []
+    _install_fake_twilio_client(monkeypatch, calls)
+
+    result = run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert result.sent == 1
+    assert calls[0]["data"]["To"] == f"whatsapp:+{PHONE}"
+    assert appointment.phone == hash_phone(PHONE)
+    assert appointment.reminder_sent_at is not None
+
+
+def test_twilio_privacy_without_calendar_skips_reminder(db, plantare, monkeypatch):
+    monkeypatch.setenv("PRIVACY_MINIMAL_DB", "true")
+    monkeypatch.setenv("GOOGLE_CALENDAR_ENABLED", "false")
+    monkeypatch.setenv("WHATSAPP_MODE", "twilio_sandbox")
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "ACtestsid")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-secret")
+    get_settings.cache_clear()
+    appointment = create_appointment(
+        db,
+        phone=PHONE,
+        client_name=NAME,
+        service_id=plantare.id,
+        start_at=_due_start(3),
+        now=FROZEN_NOW,
+    )
+    result = run_due_reminders(db, now=FROZEN_NOW)
+    db.refresh(appointment)
+    assert result.skipped == 1
+    assert result.sent == 0
+    assert appointment.reminder_sent_at is None
+
+
+def test_twilio_reminders_run_endpoint_sends_content_sid(client, db, plantare, monkeypatch):
+    _enable_twilio(monkeypatch, content_sid="HXendpoint")
+    monkeypatch.setattr("app.reminders.now_local", lambda: FROZEN_NOW)
+    due = make_appointment(db, plantare, _due_start(5), phone="393331110119")
+    calls: list[dict] = []
+    _install_fake_twilio_client(monkeypatch, calls)
+
+    response = client.post("/api/reminders/run")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["sent"] == 1
+    assert body["failed"] == 0
+    db.refresh(due)
+    assert due.reminder_sent_at is not None
+    assert calls[0]["data"]["ContentSid"] == "HXendpoint"
+    assert "Body" not in calls[0]["data"]

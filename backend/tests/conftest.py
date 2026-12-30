@@ -25,6 +25,8 @@ def db(tmp_path, monkeypatch) -> Session:
     monkeypatch.setenv("META_APP_SECRET", "")
     monkeypatch.delenv("TWILIO_ACCOUNT_SID", raising=False)
     monkeypatch.delenv("TWILIO_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("TWILIO_REMINDER_CONTENT_SID", raising=False)
+    monkeypatch.setenv("TWILIO_REMINDER_CONTENT_VARIABLES", '{"1":"date","2":"time"}')
     monkeypatch.setenv("MIN_NOTICE_MINUTES", "60")
     monkeypatch.setenv("SLOT_STEP_MINUTES", "10")
     monkeypatch.setenv("BOOKING_HORIZON_DAYS", "14")
@@ -43,6 +45,18 @@ def db(tmp_path, monkeypatch) -> Session:
     monkeypatch.setenv("CALENDAR_ALERT_HOURS_BEFORE", "24")
     monkeypatch.setenv("CALENDAR_LINK_SECRET", "test-calendar-secret")
     get_settings.cache_clear()
+    # I test HTTP usano date fisse (es. 2026-12-24): senza orologio congelato
+    # falliscono appena la data reale supera FROZEN_NOW.
+    frozen = lambda: FROZEN_NOW
+    for target in (
+        "app.timeutils.now_local",
+        "app.conversation.engine.now_local",
+        "app.scheduling.booking.now_local",
+        "app.scheduling.slots.now_local",
+        "app.api.studio.now_local",
+        "app.reminders.now_local",
+    ):
+        monkeypatch.setattr(target, frozen)
     from app.calendar.factory import reset_calendar_client
     from app.privacy import clear_sessions
 
