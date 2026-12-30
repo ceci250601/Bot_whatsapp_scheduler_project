@@ -129,6 +129,10 @@ def create_appointment(
                 pass
         raise
     db.refresh(appointment)
+    from app.reminder_scheduler import schedule_reminder_for_appointment
+
+    schedule_reminder_for_appointment(appointment, db=db, now=now)
+    db.refresh(appointment)
     return appointment
 
 
@@ -165,6 +169,9 @@ def cancel_appointment(db: Session, appointment_id: int, *, phone: str | None = 
     appointment.status = "cancelled"
     db.commit()
     db.refresh(appointment)
+    from app.reminder_scheduler import cancel_reminder_job
+
+    cancel_reminder_job(appointment.id)
     return appointment
 
 
@@ -204,6 +211,10 @@ def reschedule_appointment(
     appointment.end_at = new_end
     appointment.reminder_sent_at = None
     db.commit()
+    db.refresh(appointment)
+    from app.reminder_scheduler import schedule_reminder_for_appointment
+
+    schedule_reminder_for_appointment(appointment, db=db, now=now)
     db.refresh(appointment)
     return appointment
 

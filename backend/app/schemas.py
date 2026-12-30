@@ -53,6 +53,8 @@ class AppointmentOut(BaseModel):
     status: str
     notes: str
     reminder_sent_at: datetime | None = None
+    reminder_trigger_at: datetime | None = None
+    reminder_status: str = ""
 
     model_config = {"from_attributes": True}
 
@@ -155,6 +157,8 @@ class SettingsOut(BaseModel):
     slot_step_minutes: int
     privacy_minimal_db: bool = True
     google_calendar_enabled: bool = False
+    reminders_enabled: bool = True
+    reminder_hours_before: int = 20
 
 
 class DemoSessionOut(BaseModel):

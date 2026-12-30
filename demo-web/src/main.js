@@ -222,6 +222,59 @@ function intervalLabel(item) {
   return `${formatTime(item.start_at)}–${formatTime(item.end_at)}`;
 }
 
+function reminderHoursLabel() {
+  const hours = Number(state.settings?.reminder_hours_before);
+  if (!Number.isFinite(hours) || hours <= 0) return "";
+  return hours === 1 ? "1 ora" : `${hours} ore`;
+}
+
+function automaticReminderHint() {
+  if (state.settings?.reminders_enabled === false) {
+    return "I promemoria automatici sono disattivati.";
+  }
+  const hours = reminderHoursLabel();
+  if (hours) {
+    return `Il promemoria parte in automatico circa ${hours} prima dell'appuntamento.`;
+  }
+  return "Il promemoria parte in automatico qualche ora prima dell'appuntamento.";
+}
+
+function manualReminderHint() {
+  return "Il pulsante Invia promemoria manda subito solo i promemoria già in scadenza.";
+}
+
+function appointmentSavedNotice(created = {}) {
+  const base = "Appuntamento salvato. Nessun messaggio WhatsApp di conferma è stato inviato.";
+  if (state.settings?.reminders_enabled === false || created.reminder_status === "disabled") {
+    return `${base} I promemoria automatici sono disattivati. ${manualReminderHint()}`;
+  }
+  if (created.reminder_sent_at || created.reminder_status === "sent") {
+    return `${base} Il promemoria è stato inviato subito, perché l'orario previsto era già passato. ${manualReminderHint()}`;
+  }
+  if (created.reminder_status === "due_now") {
+    return `${base} Il promemoria è in scadenza e parte subito. ${manualReminderHint()}`;
+  }
+  if (created.reminder_trigger_at) {
+    return `${base} Il promemoria è programmato per ${formatWhen(created.reminder_trigger_at)}. ${manualReminderHint()}`;
+  }
+  return `${base} ${automaticReminderHint()} ${manualReminderHint()}`;
+}
+
+function appointmentFormReminderHint() {
+  return `Non invia un WhatsApp di conferma. ${automaticReminderHint()} ${manualReminderHint()}`;
+}
+
+function sendRemindersTitle() {
+  const hours = reminderHoursLabel();
+  if (state.settings?.reminders_enabled === false) {
+    return "Invia subito i promemoria già in scadenza. I promemoria automatici sono disattivati. Nella demo include anche gli appuntamenti di domani.";
+  }
+  if (hours) {
+    return `Invia subito i promemoria già in scadenza. In automatico partono circa ${hours} prima. Nella demo include anche gli appuntamenti di domani.`;
+  }
+  return "Invia subito i promemoria già in scadenza. Nella demo include anche gli appuntamenti di domani.";
+}
+
 function privacyHint() {
   if (state.settings?.privacy_minimal_db && state.settings?.google_calendar_enabled) {
     return "Privacy attiva: i nomi in chiaro restano solo su Google Calendar e vengono letti al volo per agenda e conversazioni. Se il calendario non risponde, compare il codice Cliente #XXXX.";
@@ -348,7 +401,7 @@ function renderAgenda(body) {
       <button class="ghost" id="month-today" type="button">Oggi</button>
       <button class="ghost" id="reload-agenda" type="button">Aggiorna</button>
       <button class="primary" id="new-appointment" type="button">Nuovo appuntamento</button>
-      <button class="primary" id="send-reminders" type="button">Invia promemoria</button>
+      <button class="primary" id="send-reminders" type="button" title="${escapeHtml(sendRemindersTitle())}">Invia promemoria</button>
     </div>
     ${state.agendaNotice ? `<p class="notice" id="agenda-notice">${escapeHtml(state.agendaNotice)}</p>` : ""}
     ${state.reminderNotice ? `<p class="notice" id="reminder-notice">${escapeHtml(state.reminderNotice)}</p>` : ""}
@@ -560,7 +613,7 @@ function renderAppointmentForm() {
           <h2 id="appointment-form-title">Nuovo appuntamento</h2>
           <button class="ghost" id="appointment-form-close" type="button">Chiudi</button>
         </div>
-        <p class="hint">Per prenotazioni prese al telefono o in studio. Puoi scegliere qualsiasi orario: il controllo usa la durata del servizio. Non invia un WhatsApp di conferma: il promemoria parte dopo in automatico, oppure subito con Invia promemoria. ${escapeHtml(privacyNote)}</p>
+        <p class="hint">Per prenotazioni prese al telefono o in studio. Puoi scegliere qualsiasi orario: il controllo usa la durata del servizio. ${escapeHtml(appointmentFormReminderHint())} ${escapeHtml(privacyNote)}</p>
         <form class="appointment-form" id="appointment-form">
           <label>
             Servizio
@@ -707,7 +760,7 @@ async function submitAppointmentForm() {
     state.day = createdDay;
     state.calendarMonth = monthKey(createdDay);
     state.appointmentForm = null;
-    state.agendaNotice = "Appuntamento salvato. Nessun messaggio WhatsApp è stato inviato: usa Invia promemoria quando vuoi avvisare la cliente.";
+    state.agendaNotice = appointmentSavedNotice(created);
     await loadAll();
   } catch (error) {
     form.submitting = false;

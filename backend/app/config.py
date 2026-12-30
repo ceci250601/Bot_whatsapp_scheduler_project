@@ -41,6 +41,7 @@ class Settings(BaseSettings):
 
     reminders_enabled: bool = True
     reminder_hours_before: int = Field(default=20, ge=1, le=23)
+    # Non più usato: i promemoria partono con un timer per appuntamento. Resta accettato per compatibilità.
     reminder_check_interval_seconds: int = Field(default=300, ge=30, le=86400)
     whatsapp_reminder_template_name: str = ""
     whatsapp_reminder_template_lang: str = "it"

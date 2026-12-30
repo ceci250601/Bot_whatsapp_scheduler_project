@@ -261,6 +261,21 @@ def test_failed_send_does_not_mark_reminder(db, plantare, monkeypatch):
     assert appointment.reminder_sent_at is None
 
 
+def test_settings_expose_reminder_configuration(client, monkeypatch):
+    settings = client.get("/api/settings")
+    assert settings.status_code == 200
+    body = settings.json()
+    assert body["reminders_enabled"] is False
+    assert body["reminder_hours_before"] == 20
+
+    monkeypatch.setenv("REMINDERS_ENABLED", "true")
+    monkeypatch.setenv("REMINDER_HOURS_BEFORE", "16")
+    get_settings.cache_clear()
+    updated = client.get("/api/settings").json()
+    assert updated["reminders_enabled"] is True
+    assert updated["reminder_hours_before"] == 16
+
+
 def test_reminders_run_endpoint(client, db, plantare, monkeypatch):
     monkeypatch.setattr("app.reminders.now_local", lambda: FROZEN_NOW)
     due = make_appointment(db, plantare, _due_start(5), phone="393331110111")

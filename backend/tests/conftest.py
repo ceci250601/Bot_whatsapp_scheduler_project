@@ -56,6 +56,7 @@ def db(tmp_path, monkeypatch) -> Session:
         "app.scheduling.availability.now_local",
         "app.api.studio.now_local",
         "app.reminders.now_local",
+        "app.reminder_scheduler.now_local",
     ):
         monkeypatch.setattr(target, frozen)
     from app.calendar.factory import reset_calendar_client
@@ -63,6 +64,9 @@ def db(tmp_path, monkeypatch) -> Session:
 
     reset_calendar_client()
     clear_sessions()
+    from app.reminder_scheduler import reset_reminder_scheduler
+
+    reset_reminder_scheduler()
 
     configure_engine(url)
     from app import database

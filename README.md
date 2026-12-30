@@ -100,13 +100,13 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 5. Tocca **Sposta appuntamento**, scegli un nuovo giorno/orario e conferma.
 6. Tocca **Annulla appuntamento** e conferma la disdetta.
 7. Tocca **Parla con l'operatrice**: il bot smette di rispondere su quella chat. Dalla scheda **Conversazioni** puoi scrivere come operatrice e poi **Riprendi bot**.
-8. Per i promemoria: prenota un appuntamento per **domani** (dalla chat oppure da **Agenda studio** → **Nuovo appuntamento**), apri **Agenda studio**, tocca il giorno dell'appuntamento e poi **Invia promemoria**. Il messaggio compare nella scheda **Chat** e sull'appuntamento compare il badge **Promemoria inviato**.
+8. Per i promemoria: prenota un appuntamento per **domani** (dalla chat oppure da **Agenda studio** → **Nuovo appuntamento**). Con `REMINDERS_ENABLED=true` il messaggio parte da solo circa `REMINDER_HOURS_BEFORE` ore prima. Per vederlo subito, apri **Agenda studio**, tocca il giorno dell'appuntamento e poi **Invia promemoria**: il pulsante manda immediatamente i promemoria già in scadenza e, nella demo, anche quelli di domani. Il messaggio compare nella scheda **Chat** e sull'appuntamento compare il badge **Promemoria inviato**.
 
 ### 3. Controlla Agenda e slot liberi
 
 1. Apri la scheda **Agenda studio**: compare il calendario del mese, con settimana che inizia di lunedì. Usa **Mese precedente**, **Mese successivo** e **Oggi** per spostarti.
 2. Ogni giorno mostra gli appuntamenti con orario, servizio e cliente. Tocca un giorno per vedere il dettaglio e, se serve, annullare una prenotazione.
-3. Per inserire una prenotazione presa al telefono o in studio, tocca **Nuovo appuntamento**. Si apre un modulo con servizio, giorno (già impostato sulla data selezionata in calendario), orario di inizio libero (qualsiasi minuto, ad esempio 12:37), nome, telefono e note facoltative. Appena scegli l'orario, e ogni volta che cambi servizio o giorno, il modulo indica se quell'intervallo è libero o occupato in base alla durata del servizio, e mostra gli intervalli occupati e liberi della giornata. Il telefono può essere scritto con o senza `+39`. Al salvataggio l'appuntamento compare in agenda. **Non** parte un messaggio WhatsApp di conferma: il promemoria parte dopo in automatico con lo scheduler, oppure subito con **Invia promemoria**.
+3. Per inserire una prenotazione presa al telefono o in studio, tocca **Nuovo appuntamento**. Si apre un modulo con servizio, giorno (già impostato sulla data selezionata in calendario), orario di inizio libero (qualsiasi minuto, ad esempio 12:37), nome, telefono e note facoltative. Appena scegli l'orario, e ogni volta che cambi servizio o giorno, il modulo indica se quell'intervallo è libero o occupato in base alla durata del servizio, e mostra gli intervalli occupati e liberi della giornata. Il telefono può essere scritto con o senza `+39`. Al salvataggio l'appuntamento compare in agenda. Non parte un messaggio WhatsApp di conferma. Il banner indica l'orario in cui è programmato il promemoria (`inizio − REMINDER_HOURS_BEFORE`) oppure che è partito subito se quell'orario era già passato. **Invia promemoria** serve solo a mandare immediatamente quelli già in scadenza. Se `REMINDERS_ENABLED=false`, il banner lo dice.
 4. Con la privacy attiva (`PRIVACY_MINIMAL_DB=true`, valore predefinito) e Calendar spento, l'appuntamento compare con un codice anonimo del tipo `Cliente #XXXX` (ad esempio `Cliente #A3F9`). Il codice è ricavato dall'hash HMAC del numero WhatsApp. Se `GOOGLE_CALENDAR_ENABLED=true`, agenda e conversazioni mostrano il nome letto al volo dall'evento Calendar. Con `PRIVACY_MINIMAL_DB=false` la dashboard mostra i nomi salvati sul server.
 5. Apri la scheda **Slot liberi**, scegli lo stesso servizio e lo stesso giorno: lo slot appena occupato non è più disponibile.
 6. Dopo uno spostamento o un annullamento, ricontrolla Agenda e Slot liberi: l'elenco si aggiorna da solo.
@@ -120,7 +120,7 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 4. Controlla il messaggio sotto l'orario: **Libero: 12:37–13:27** se la durata del servizio non incontra altri impegni, oppure **Occupato: si sovrappone a …** con cliente, fascia e servizio. Sotto trovi anche l'elenco **Occupati** e **Liberi** del giorno. Se l'orario è fuori apertura compare un avviso, ma in studio puoi comunque salvare.
 5. Inserisci nome e cellulare italiano (`333…` oppure `+39 333…`). Le note sono facoltative.
 6. Tocca **Salva appuntamento**. Se l'intervallo si sovrappone a un appuntamento confermato o a un impegno di Google Calendar, oppure il telefono non è valido, il modulo mostra l'errore in italiano e resta aperto.
-7. Controlla il calendario del mese e il dettaglio del giorno: la nuova prenotazione è in elenco. Funziona in ogni `WHATSAPP_MODE` e sia con privacy attiva sia con `PRIVACY_MINIMAL_DB=false`. Il flusso WhatsApp delle clienti continua a proporre solo gli slot della griglia.
+7. Controlla il calendario del mese e il dettaglio del giorno: la nuova prenotazione è in elenco. Il banner di conferma indica quando è programmato il promemoria, oppure che è partito subito se l'anticipo era già scaduto. **Invia promemoria** manda immediatamente solo quelli già in scadenza. Funziona in ogni `WHATSAPP_MODE` e sia con privacy attiva sia con `PRIVACY_MINIMAL_DB=false`. Il flusso WhatsApp delle clienti continua a proporre solo gli slot della griglia.
 
 ### 3b. Gestisci i servizi
 
@@ -392,10 +392,14 @@ Esempio di messaggio:
 
 ### Come funziona
 
-- All'avvio, se `REMINDERS_ENABLED=true`, il backend controlla gli appuntamenti ogni `REMINDER_CHECK_INTERVAL_SECONDS` secondi (default 300).
-- Vengono selezionati solo gli appuntamenti `confirmed` con `reminder_sent_at` vuoto e inizio compreso tra adesso e `REMINDER_HOURS_BEFORE` ore, nel fuso `Europe/Rome`: `adesso < inizio <= adesso + REMINDER_HOURS_BEFORE`.
-- Dopo un invio riuscito viene salvato `reminder_sent_at`, così lo stesso appuntamento non riceve due volte lo stesso promemoria. Se l'invio fallisce, il campo resta vuoto e il tentativo può essere ripetuto.
-- Se la cliente sposta l'appuntamento, `reminder_sent_at` viene azzerato e partirà un nuovo promemoria per la nuova data.
+- Se `REMINDERS_ENABLED=true`, ogni appuntamento ha un timer proprio: il promemoria parte a `start_at − REMINDER_HOURS_BEFORE`, nel fuso `Europe/Rome`. Non c'è un controllo periodico.
+- Il timer viene creato quando l'appuntamento nasce (chat WhatsApp, dashboard o API) e sostituito se la cliente o lo studio lo spostano. L'annullamento rimuove il timer.
+- Se al momento della prenotazione l'orario di invio è già passato, ma l'appuntamento è ancora futuro e il promemoria non è partito, l'invio avviene subito.
+- All'avvio il backend ricostruisce i timer dagli appuntamenti confermati futuri con `reminder_sent_at` vuoto e invia subito quelli già in scadenza. Nel log compare quanti job sono stati programmati e, per ciascuno, l'orario del trigger.
+- Dopo un invio riuscito viene salvato `reminder_sent_at`, così lo stesso appuntamento non riceve due volte lo stesso promemoria. Se l'invio fallisce, il campo resta vuoto, l'errore va nei log e viene fatto un solo nuovo tentativo dopo pochi minuti.
+- Se cambi `REMINDER_HOURS_BEFORE`, riavvia il backend: i timer vengono ricostruiti con il nuovo anticipo.
+- `REMINDER_CHECK_INTERVAL_SECONDS` non è più usato. Se è ancora presente in `.env`, viene ignorato.
+- **Invia promemoria** e `POST /api/reminders/run` restano un invio manuale immediato dei promemoria già in scadenza.
 - In agenda, gli appuntamenti già avvisati mostrano il badge **Promemoria inviato**.
 
 ### Privacy e recapito del numero
@@ -424,10 +428,10 @@ Con `WHATSAPP_MODE=twilio_sandbox`, se `TWILIO_REMINDER_CONTENT_SID` è valorizz
 
 1. Avvia lo stack con `WHATSAPP_MODE=demo`.
 2. Prenota un appuntamento per il giorno successivo: dalla chat, oppure da **Agenda studio** → **Nuovo appuntamento**.
-3. Apri **Agenda studio**, seleziona la data dell'appuntamento e tocca **Invia promemoria**.
+3. Apri **Agenda studio**, seleziona la data dell'appuntamento e tocca **Invia promemoria**. Il pulsante non sostituisce lo scheduler: manda subito i promemoria già in scadenza e, nella demo, anche quelli di domani.
 4. Controlla il banner con il numero di promemoria inviati, il badge **Promemoria inviato** e il messaggio nella scheda **Chat**.
 
-Lo stesso invio manuale è disponibile con `POST /api/reminders/run`. Senza parametri usa solo la finestra `REMINDER_HOURS_BEFORE`. Con `include_tomorrow=true` include anche gli appuntamenti di domani, utile per i test. Funziona anche con `WHATSAPP_MODE=twilio_sandbox`.
+Lo stesso invio immediato è disponibile con `POST /api/reminders/run`. Senza parametri usa solo la finestra `REMINDER_HOURS_BEFORE`. Con `include_tomorrow=true` include anche gli appuntamenti di domani, utile per i test. Funziona anche con `WHATSAPP_MODE=twilio_sandbox`. Con `REMINDERS_ENABLED=false` lo scheduler automatico resta spento; il pulsante e l'endpoint possono comunque inviare i promemoria in scadenza.
 
 ### Test reale del promemoria con Twilio Trial
 
@@ -444,7 +448,6 @@ TWILIO_WHATSAPP_FROM=whatsapp:+49xxxxxxxxxx
 TWILIO_WEBHOOK_URL=https://TUO-SOTTODOMINIO/webhook/twilio
 REMINDERS_ENABLED=true
 REMINDER_HOURS_BEFORE=20
-REMINDER_CHECK_INTERVAL_SECONDS=300
 TWILIO_REMINDER_CONTENT_SID=HXxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 TWILIO_REMINDER_CONTENT_VARIABLES={"1":"date","2":"time"}
 ```
@@ -457,7 +460,7 @@ TWILIO_REMINDER_CONTENT_VARIABLES={"1":"date","2":"time"}
 4. Nella console Twilio apri il template Content che vuoi usare per il promemoria. Copia il **Content SID** (inizia di solito con `HX`) e annota le variabili del corpo, ad esempio `{{1}}` e `{{2}}`. Non serve un percorso di menu preciso: SID e variabili sono visibili nei dettagli del template. Adatta `TWILIO_REMINDER_CONTENT_VARIABLES` ai campi del template. Campi disponibili: `date` (es. `giovedì 31 dicembre`), `time` (es. `10:00`), `service`, `studio`, `datetime` (es. `giovedì 31 dicembre alle 10:00`). Il default `{"1":"date","2":"time"}` va bene se il template ha data e ora in quest'ordine.
 5. Riavvia lo stack: `docker compose up --build -d`.
 6. Dalla dashboard, senza curl: apri [http://localhost:8080](http://localhost:8080), vai su **Agenda studio** e tocca **Nuovo appuntamento**. Scegli servizio, giorno e un orario circa **19 ore** dopo l'ora attuale, dentro gli orari dello studio. Con anticipo di 20 ore l'appuntamento entra subito nella finestra del promemoria. Inserisci il **tuo** numero WhatsApp (con o senza `+39`) e salva. La creazione **non** invia un messaggio di conferma.
-7. Attendi al massimo `REMINDER_CHECK_INTERVAL_SECONDS` (default 300, cioè 5 minuti), oppure tocca subito **Invia promemoria** nella stessa scheda Agenda.
+7. Attendi l'orario del timer (`inizio − REMINDER_HOURS_BEFORE`) perché parta da solo, oppure tocca subito **Invia promemoria** nella stessa scheda Agenda per mandare quelli già in scadenza.
 8. Cosa aspettarsi:
    - sul telefono arriva il template Twilio, con data e ora dell'appuntamento;
    - in agenda compare il banner con il numero di promemoria inviati e il badge **Promemoria inviato**;
@@ -470,9 +473,9 @@ Le risposte conversazionali del bot (menu, conferma prenotazione) restano sogget
 
 | Variabile | Default | Significato |
 | --- | --- | --- |
-| `REMINDERS_ENABLED` | `true` | Avvia il controllo automatico all'accensione del backend |
-| `REMINDER_HOURS_BEFORE` | `20` | Ore di anticipo (1–23). Puoi usare `16` o un altro valore sotto le 24 ore |
-| `REMINDER_CHECK_INTERVAL_SECONDS` | `300` | Ogni quanti secondi lo scheduler ricontrolla gli appuntamenti |
+| `REMINDERS_ENABLED` | `true` | Programma un timer per ogni appuntamento all'avvio e a ogni prenotazione |
+| `REMINDER_HOURS_BEFORE` | `20` | Ore di anticipo (1–23). Puoi usare `16` o un altro valore sotto le 24 ore. Dopo una modifica riavvia il backend |
+| `REMINDER_CHECK_INTERVAL_SECONDS` | `300` | Non più usato: ignorato se presente, i promemoria non fanno polling |
 | `WHATSAPP_REMINDER_TEMPLATE_NAME` | vuoto | Nome del template Utility Meta; se valorizzato la Cloud API invia il template |
 | `WHATSAPP_REMINDER_TEMPLATE_LANG` | `it` | Lingua del template |
 | `TWILIO_REMINDER_CONTENT_SID` | vuoto | Content SID del template Twilio per il promemoria; se valorizzato in `twilio_sandbox` l'invio usa `ContentSid` |
@@ -582,9 +585,9 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `STUDIO_ADDRESS` | vuoto | Indirizzo dello studio nell'evento calendario |
 | `CALENDAR_ALERT_HOURS_BEFORE` | `24` | Ore di anticipo dell'avviso nel file `.ics` |
 | `CALENDAR_LINK_SECRET` | vuoto | Segreto HMAC dei token `.ics` (fallback: `PRIVACY_HASH_PEPPER`) |
-| `REMINDERS_ENABLED` | `true` | Attiva lo scheduler dei promemoria |
+| `REMINDERS_ENABLED` | `true` | Attiva i timer dei promemoria |
 | `REMINDER_HOURS_BEFORE` | `20` | Ore di anticipo del promemoria (1–23; es. `16`) |
-| `REMINDER_CHECK_INTERVAL_SECONDS` | `300` | Intervallo del controllo automatico |
+| `REMINDER_CHECK_INTERVAL_SECONDS` | `300` | Non più usato; ignorato se presente |
 | `WHATSAPP_REMINDER_TEMPLATE_NAME` | vuoto | Template Utility Meta per i promemoria fuori dalla finestra 24 ore |
 | `WHATSAPP_REMINDER_TEMPLATE_LANG` | `it` | Lingua del template promemoria |
 | `TWILIO_REMINDER_CONTENT_SID` | vuoto | Template Content Twilio per i promemoria in modalità `twilio_sandbox` |
@@ -609,7 +612,7 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 
 | Metodo | Percorso | Uso |
 | --- | --- | --- |
-| `GET` | `/api/settings` | Nome studio, fuso, modalità |
+| `GET` | `/api/settings` | Nome studio, fuso, modalità, privacy, Calendar e promemoria (`reminders_enabled`, `reminder_hours_before`) |
 | `POST` | `/api/demo/inbound` | Simula un messaggio cliente |
 | `POST` | `/api/demo/operator/{phone}` | Risposta manuale in handover |
 | `GET` | `/api/conversations` | Elenco conversazioni |
@@ -651,7 +654,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, creazione appuntamento da API/dashboard (anche a orario libero, con rifiuto delle sovrapposizioni e controllo `/api/availability`), eliminazione definitiva dei servizi, promemoria automatici (incluso l'invio Twilio con `ContentSid`) e link calendario (Google e file `.ics`).
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, creazione appuntamento da API/dashboard (anche a orario libero, con rifiuto delle sovrapposizioni e controllo `/api/availability`), eliminazione definitiva dei servizi, promemoria automatici con timer per appuntamento (programmazione, spostamento, annullamento, invio immediato, ricostruzione all'avvio e invio Twilio con `ContentSid`) e link calendario (Google e file `.ics`).
 
 ## Sviluppo senza Docker
 

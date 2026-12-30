@@ -294,6 +294,45 @@ def _ensure_delivery_succeeded(result: dict | None) -> None:
         )
 
 
+def reminder_is_eligible(appointment: Appointment | None, *, now: datetime | None = None) -> bool:
+    if appointment is None or appointment.status != "confirmed":
+        return False
+    if appointment.reminder_sent_at is not None:
+        return False
+    current = ensure_aware(now or now_local())
+    return ensure_aware(appointment.start_at) > current
+
+
+def send_one_reminder(
+    db: Session,
+    appointment: Appointment,
+    *,
+    now: datetime | None = None,
+) -> str:
+    """Invia un singolo promemoria. Torna sent, skipped, failed oppure ignored."""
+    settings = get_settings()
+    current = ensure_aware(now or now_local())
+    db.refresh(appointment)
+    if not reminder_is_eligible(appointment, now=current):
+        return "ignored"
+    body = reminder_message(appointment, now=current)
+    try:
+        if settings.mode == "demo":
+            _deliver(db, appointment, appointment.phone, body)
+        else:
+            phone = resolve_delivery_phone(appointment)
+            if not phone:
+                return "skipped"
+            _deliver(db, appointment, phone, body)
+        appointment.reminder_sent_at = utcnow()
+        db.commit()
+        return "sent"
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        logger.exception("Invio promemoria non riuscito per appuntamento %s", appointment.id)
+        return "failed"
+
+
 def run_due_reminders(
     db: Session,
     *,
@@ -308,21 +347,14 @@ def run_due_reminders(
     )
     appointments = select_due_appointments(db, now=current, include_tomorrow=include_tomorrow)
     for appointment in appointments:
-        body = reminder_message(appointment, now=current)
-        try:
-            if settings.mode == "demo":
-                _deliver(db, appointment, appointment.phone, body)
-            else:
-                phone = resolve_delivery_phone(appointment)
-                if not phone:
-                    result.skipped += 1
-                    continue
-                _deliver(db, appointment, phone, body)
-            appointment.reminder_sent_at = utcnow()
-            db.commit()
+        outcome = send_one_reminder(db, appointment, now=current)
+        if outcome == "sent":
             result.sent += 1
-        except Exception:  # noqa: BLE001
-            db.rollback()
-            logger.exception("Invio promemoria non riuscito per appuntamento %s", appointment.id)
+            from app.reminder_scheduler import cancel_reminder_job
+
+            cancel_reminder_job(appointment.id)
+        elif outcome == "skipped":
+            result.skipped += 1
+        elif outcome == "failed":
             result.failed += 1
     return result
