@@ -93,7 +93,7 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 
 ### 2. Prova la chat come una cliente
 
-1. Apri la scheda **Chat** e lascia il numero fittizio predefinito (oppure scegline uno dal menu a tendina).
+1. Apri la scheda **Chat**. Non ci sono più contatti fittizi predefiniti. Se in `.env` hai impostato `DEMO_CONTACT_NAME` e `DEMO_CONTACT_PHONE`, quel contatto compare nel menu a tendina. Altrimenti scrivi un numero (anche `+39`, con spazi o con `00`) e tocca **Apri chat**: la chat si apre per quel numero e il menu mostra nome e numero, se il nome è noto, altrimenti solo il numero.
 2. Scrivi `Ciao` e invia: il bot risponde con il menu.
 3. Tocca **Prenota appuntamento** e completa il flusso: servizio → giorno → orario → nome → conferma. Nel messaggio di conferma compare **Aggiungi al calendario** con un link cliccabile.
 4. Tocca **I miei appuntamenti** e controlla che la prenotazione appena creata sia elencata.
@@ -138,7 +138,7 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 
 ### 4. Simula una seconda cliente
 
-Cambia il numero fittizio nella chat demo: scegli un altro preset, oppure scrivi un altro numero nel campo e tocca **Apri chat**. Da quel momento stai parlando come un'altra cliente. Le prenotazioni della prima restano in agenda; gli slot già occupati non sono prenotabili dalla seconda.
+Cambia cliente nella chat demo: scrivi un altro numero nel campo e tocca **Apri chat**. Da quel momento stai parlando come un'altra cliente. Le prenotazioni della prima restano in agenda; gli slot già occupati non sono prenotabili dalla seconda.
 
 Per testare gratuitamente sul **WhatsApp reale**, con testo libero e pulsanti interattivi, passa a **Meta Cloud API** (`WHATSAPP_MODE=cloud_api`). Istruzioni nella sezione **Passare dal numero di test Meta alla Cloud API**.
 
@@ -564,6 +564,8 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | Variabile | Default | Significato |
 | --- | --- | --- |
 | `STUDIO_NAME` | `Studio di Riflessologia` | Nome mostrato nel bot e nella demo |
+| `DEMO_CONTACT_NAME` | vuoto | Nome dell'unico contatto preselezionato nella chat demo |
+| `DEMO_CONTACT_PHONE` | vuoto | Numero di quel contatto; accetta `+39`, spazi e `00` |
 | `TIMEZONE` | `Europe/Rome` | Fuso usato per slot e agenda |
 | `CORS_ORIGINS` | origini locali | Origini browser ammesse |
 | `DATABASE_URL` | Postgres in Compose | Stringa SQLAlchemy |
@@ -655,7 +657,7 @@ Esempio simulatore:
 ```bash
 curl -X POST http://localhost:8001/api/demo/inbound \
   -H "Content-Type: application/json" \
-  -d '{"phone":"393331110001","text":"ciao","profile_name":"Maria Rossi"}'
+  -d '{"phone":"393331234567","text":"ciao","profile_name":"Cliente Demo"}'
 ```
 
 ## Test automatici
@@ -678,6 +680,8 @@ npm test
 ```
 
 Il test verifica che il selettore orario usi solo il formato 24 ore.
+
+All'avvio il backend rimuove chat e appuntamenti rimasti dai vecchi numeri fittizi della demo (`393331110001` e gli altri due preset). Gli altri appuntamenti non vengono toccati.
 
 ## Sviluppo senza Docker
 

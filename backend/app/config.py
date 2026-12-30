@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     calendar_alert_hours_before: int = Field(default=24, ge=0, le=168)
     calendar_link_secret: str = ""
 
+    demo_contact_name: str = ""
+    demo_contact_phone: str = ""
+
     @field_validator(
         "whatsapp_reminder_template_name",
         "whatsapp_reminder_template_lang",
@@ -60,6 +63,8 @@ class Settings(BaseSettings):
         "calendar_link_secret",
         "twilio_reminder_content_sid",
         "twilio_reminder_content_variables",
+        "demo_contact_name",
+        "demo_contact_phone",
         mode="before",
     )
     @classmethod

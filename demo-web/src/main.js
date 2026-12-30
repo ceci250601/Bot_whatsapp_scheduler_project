@@ -18,11 +18,6 @@ const MONTHS = [
   "Novembre",
   "Dicembre",
 ];
-const PRESET_PHONES = [
-  { phone: "393331110001", name: "Maria Rossi" },
-  { phone: "393332220002", name: "Luca Bianchi" },
-  { phone: "393333330003", name: "Giulia Verdi" },
-];
 const TABS = [
   { id: "chat", label: "Chat" },
   { id: "agenda", label: "Agenda studio" },
@@ -49,8 +44,9 @@ const today = romeToday();
 
 const state = {
   settings: null,
-  phone: PRESET_PHONES[0].phone,
-  profileName: PRESET_PHONES[0].name,
+  phone: "",
+  profileName: "",
+  contacts: [],
   messages: [],
   conversations: [],
   appointments: [],
@@ -215,6 +211,63 @@ function romeDay(iso) {
 
 function clientLabel(item) {
   return item.client_name || item.profile_name || item.display_code || item.phone || "Cliente";
+}
+
+function normalizeDemoPhone(raw) {
+  let digits = String(raw || "").trim();
+  if (digits.toLowerCase().startsWith("whatsapp:")) {
+    digits = digits.split(":").slice(1).join(":").trim();
+  }
+  digits = digits.replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.length === 10 && digits.startsWith("3")) digits = `39${digits}`;
+  return digits;
+}
+
+function contactLabel(contact) {
+  if (!contact?.phone) return "";
+  return contact.name ? `${contact.name} · ${contact.phone}` : contact.phone;
+}
+
+function upsertContact(contact) {
+  if (!contact?.phone) return;
+  const existing = state.contacts.findIndex((item) => item.phone === contact.phone);
+  if (existing >= 0) state.contacts[existing] = contact;
+  else state.contacts.push(contact);
+}
+
+function renderContactSelect() {
+  const select = document.querySelector("#preset-phone");
+  const row = document.querySelector("#preset-row");
+  if (!select || !row) return;
+  const contacts = state.contacts.filter((item) => item.phone);
+  if (!contacts.length) {
+    row.hidden = true;
+    select.innerHTML = "";
+    return;
+  }
+  row.hidden = false;
+  select.innerHTML = contacts
+    .map((item) => `<option value="${escapeHtml(item.phone)}" ${item.phone === state.phone ? "selected" : ""}>${escapeHtml(contactLabel(item))}</option>`)
+    .join("");
+  if (state.phone) select.value = state.phone;
+}
+
+async function openChatForPhone(rawPhone) {
+  const phone = normalizeDemoPhone(rawPhone);
+  if (!phone) {
+    state.error = "Inserisci un numero di telefono.";
+    showError();
+    return;
+  }
+  const contact = await api.demoContact(phone);
+  state.phone = contact.phone;
+  state.profileName = contact.name || "";
+  upsertContact(contact);
+  const input = document.querySelector("#phone-input");
+  if (input) input.value = contact.phone;
+  renderContactSelect();
+  await loadAll();
 }
 
 function normalizeItalianMobile(raw) {
@@ -414,6 +467,12 @@ function calendarCells(month) {
 }
 
 async function refreshChat() {
+  if (!state.phone) {
+    state.messages = [];
+    state.handover = false;
+    state.conversations = await api.conversations();
+    return;
+  }
   const session = await api.session(state.phone);
   state.lookupId = session.lookup_id;
   state.displayCode = session.display_code;
@@ -1161,8 +1220,11 @@ function renderDashboard() {
     card.addEventListener("dblclick", async () => {
       if (state.settings?.privacy_minimal_db) return;
       state.phone = item.lookup_id || item.phone;
+      state.profileName = item.client_name || "";
+      upsertContact({ phone: state.phone, name: item.client_name || "" });
       const phoneInput = document.querySelector("#phone-input");
       if (phoneInput) phoneInput.value = state.phone;
+      renderContactSelect();
       state.tab = "chat";
       syncTabs();
       await refreshChat();
@@ -1201,6 +1263,11 @@ function syncTabs() {
 
 async function sendText(text) {
   state.error = "";
+  if (!state.phone) {
+    state.error = "Apri una chat con un numero prima di scrivere.";
+    showError();
+    return;
+  }
   try {
     await api.inbound({ phone: state.phone, text, profile_name: state.profileName });
     await refreshChat();
@@ -1306,15 +1373,13 @@ function mount() {
               <strong>Assistente studio</strong>
               <span>Simulatore chat WhatsApp · nessun account Meta richiesto</span>
             </div>
-            <div class="sim-controls">
-              <input id="phone-input" value="${state.phone}" />
+            <div class="sim-controls sim-controls-phone">
+              <input id="phone-input" value="${state.phone}" placeholder="Numero cliente" />
               <button class="ghost" id="open-chat" type="button">Apri chat</button>
-            </div>
-            <div class="sim-controls">
-              <select id="preset-phone">
-                ${PRESET_PHONES.map((item) => `<option value="${item.phone}">${item.name} · ${item.phone}</option>`).join("")}
-              </select>
               <button class="ghost" id="start-menu" type="button">Menu</button>
+            </div>
+            <div class="sim-controls" id="preset-row" hidden>
+              <select id="preset-phone"></select>
             </div>
             <p class="error" id="error" style="padding:0 12px"></p>
             <p class="badge warn" id="handover-banner" hidden style="margin:8px 12px">Bot in pausa: sta rispondendo l'operatrice.</p>
@@ -1338,15 +1403,10 @@ function mount() {
   `;
 
   root.querySelector("#preset-phone").addEventListener("change", async (event) => {
-    const preset = PRESET_PHONES.find((item) => item.phone === event.target.value);
-    state.phone = preset.phone;
-    state.profileName = preset.name;
-    root.querySelector("#phone-input").value = preset.phone;
-    await loadAll();
+    await openChatForPhone(event.target.value);
   });
   root.querySelector("#open-chat").addEventListener("click", async () => {
-    state.phone = root.querySelector("#phone-input").value.trim();
-    await loadAll();
+    await openChatForPhone(root.querySelector("#phone-input").value);
   });
   root.querySelector("#start-menu").addEventListener("click", () => sendText("menu"));
   root.querySelector("#composer").addEventListener("submit", async (event) => {
@@ -1391,11 +1451,25 @@ async function boot() {
     document.querySelector("#mode-pill").textContent =
       modeLabels[state.settings.whatsapp_mode] || `Modalità ${state.settings.whatsapp_mode}`;
     document.querySelector(".brand h1").textContent = state.settings.studio_name;
+    const presetPhone = normalizeDemoPhone(state.settings.demo_contact_phone || "");
+    if (presetPhone) {
+      const preset = {
+        phone: presetPhone,
+        name: state.settings.demo_contact_name || "",
+      };
+      upsertContact(preset);
+      state.phone = preset.phone;
+      state.profileName = preset.name;
+      const input = document.querySelector("#phone-input");
+      if (input) input.value = preset.phone;
+    }
+    renderContactSelect();
   } catch (error) {
     state.error = "Backend non raggiungibile. Avvia lo stack con Docker Compose.";
     showError();
   }
-  await loadAll();
+  if (state.phone) await loadAll();
+  else renderChat();
 }
 
 boot();

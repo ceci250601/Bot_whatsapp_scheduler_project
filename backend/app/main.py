@@ -14,6 +14,7 @@ from app.database import Base, SessionLocal, engine
 from app.models import *  # noqa: F401,F403
 from app.reminder_scheduler import start_reminder_scheduler, stop_reminder_scheduler
 from app.schema_migrate import ensure_schema
+from app.demo_contacts import purge_seeded_demo_contacts
 from app.seed import seed_if_empty
 
 logging.basicConfig(level=logging.INFO)
@@ -43,6 +44,7 @@ def init_db(retries: int = 20) -> None:
             db = SessionLocal()
             try:
                 seed_if_empty(db)
+                purge_seeded_demo_contacts(db)
             finally:
                 db.close()
             return

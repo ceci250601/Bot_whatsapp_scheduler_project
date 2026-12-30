@@ -189,6 +189,14 @@ class SettingsOut(BaseModel):
     google_calendar_enabled: bool = False
     reminders_enabled: bool = True
     reminder_hours_before: int = 20
+    demo_contact_name: str = ""
+    demo_contact_phone: str = ""
+
+
+class DemoContactOut(BaseModel):
+    phone: str
+    name: str = ""
+    label: str = ""
 
 
 class DemoSessionOut(BaseModel):

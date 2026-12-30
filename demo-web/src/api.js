@@ -34,6 +34,7 @@ async function request(path, options = {}) {
 
 export const api = {
   settings: () => request("/api/settings"),
+  demoContact: (phone) => request(`/api/demo/contact?phone=${encodeURIComponent(phone)}`),
   services: () => request("/api/services"),
   createService: (payload) =>
     request("/api/services", { method: "POST", body: JSON.stringify(payload) }),

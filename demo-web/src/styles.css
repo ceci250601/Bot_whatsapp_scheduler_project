@@ -125,7 +125,8 @@ button { cursor: pointer; }
   background: #f7f3ea;
   border-bottom: 1px solid var(--line);
 }
-.sim-controls input, .composer input, .operator-box input, .dash-toolbar input, .dash-toolbar select, .service-form input, .appointment-form input, .appointment-form select, .appointment-form textarea, .hour-row select, .time24 select {
+.sim-controls-phone { grid-template-columns: 1fr auto auto; }
+.sim-controls input, .sim-controls select, .composer input, .operator-box input, .dash-toolbar input, .dash-toolbar select, .service-form input, .appointment-form input, .appointment-form select, .appointment-form textarea, .hour-row select, .time24 select {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 12px;

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.config import get_settings
 from app.database import get_db
+from app.demo_contacts import normalize_demo_phone, resolve_demo_contact
 from app.inbound import process_incoming, send_operator_message, set_handover
 from app.models import Appointment, Conversation, Message, ReminderLog, Service, WorkingHour
 from app.calendar import CalendarError
@@ -33,6 +34,7 @@ from app.schemas import (
     AvailabilityCheckOut,
     AvailabilityOut,
     ConversationOut,
+    DemoContactOut,
     DemoInboundIn,
     DemoSessionOut,
     FreeIntervalOut,
@@ -163,6 +165,8 @@ def read_settings() -> SettingsOut:
         google_calendar_enabled=settings.google_calendar_enabled,
         reminders_enabled=settings.reminders_enabled,
         reminder_hours_before=settings.reminder_hours_before,
+        demo_contact_name=settings.demo_contact_name,
+        demo_contact_phone=normalize_demo_phone(settings.demo_contact_phone),
     )
 
 
@@ -579,6 +583,14 @@ def toggle_handover(phone: str, payload: HandoverIn, db: Session = Depends(get_d
         updated_at=conversation.updated_at,
         last_message="",
     )
+
+
+@router.get("/demo/contact", response_model=DemoContactOut)
+def demo_contact(phone: str, db: Session = Depends(get_db)) -> DemoContactOut:
+    resolved = resolve_demo_contact(db, phone)
+    if not resolved["phone"]:
+        raise HTTPException(status_code=400, detail="Numero di telefono non valido")
+    return DemoContactOut(**resolved)
 
 
 @router.post("/demo/inbound", response_model=list[MessageOut])
