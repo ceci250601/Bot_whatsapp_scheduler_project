@@ -53,6 +53,7 @@ def db(tmp_path, monkeypatch) -> Session:
         "app.conversation.engine.now_local",
         "app.scheduling.booking.now_local",
         "app.scheduling.slots.now_local",
+        "app.scheduling.availability.now_local",
         "app.api.studio.now_local",
         "app.reminders.now_local",
     ):

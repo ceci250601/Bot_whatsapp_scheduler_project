@@ -63,6 +63,11 @@ export const api = {
     request("/api/appointments", { method: "POST", body: JSON.stringify(payload) }),
   cancelAppointment: (id) => request(`/api/appointments/${id}/cancel`, { method: "POST" }),
   slots: (serviceId, day) => request(`/api/slots?service_id=${serviceId}&day=${day}`),
+  availability: (serviceId, day, startAt) => {
+    const query = new URLSearchParams({ service_id: String(serviceId), day });
+    if (startAt) query.set("start_at", startAt);
+    return request(`/api/availability?${query.toString()}`);
+  },
   conversations: () => request("/api/conversations"),
   session: (phone) => request(`/api/demo/session/${phone}`),
   messages: (phone) => request(`/api/conversations/${phone}/messages`),

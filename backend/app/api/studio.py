@@ -15,16 +15,21 @@ from app.inbound import resolve_storage_key
 from app.phones import normalize_italian_mobile
 from app.privacy import display_code_for_hash, hash_phone, privacy_enabled, storage_key
 from app.reminders import run_due_reminders
+from app.scheduling.availability import as_local, day_availability
 from app.scheduling.booking import BookingError, cancel_appointment, create_appointment, reschedule_appointment
 from app.scheduling.slots import available_slots
 from app.schemas import (
     AppointmentCreate,
     AppointmentOut,
+    AvailabilityCheckOut,
+    AvailabilityOut,
     ConversationOut,
     DemoInboundIn,
     DemoSessionOut,
+    FreeIntervalOut,
     HandoverIn,
     MessageOut,
+    OccupiedIntervalOut,
     OperatorMessageIn,
     ReminderRunOut,
     ServiceIn,
@@ -33,6 +38,7 @@ from app.schemas import (
     SlotOut,
     WorkingHourIn,
     WorkingHourOut,
+    WorkingWindowOut,
 )
 from app.seed import seed_if_empty
 from app.timeutils import combine_local, ensure_aware, format_time, now_local, tz
@@ -233,6 +239,71 @@ def list_slots(
     return result
 
 
+def _occupied_out(item) -> OccupiedIntervalOut:
+    return OccupiedIntervalOut(
+        start_at=item.start,
+        end_at=item.end,
+        label=item.label,
+        kind=item.kind,
+        appointment_id=item.appointment_id,
+    )
+
+
+@router.get("/availability", response_model=AvailabilityOut)
+def read_availability(
+    service_id: int,
+    day: date,
+    start_at: datetime | None = None,
+    db: Session = Depends(get_db),
+) -> AvailabilityOut:
+    service = db.get(Service, service_id)
+    if service is None:
+        raise HTTPException(status_code=404, detail="Servizio non trovato")
+    try:
+        payload = day_availability(
+            db,
+            service,
+            day,
+            start_at=as_local(start_at) if start_at is not None else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except CalendarError as exc:
+        raise HTTPException(status_code=503, detail=exc.message) from exc
+
+    check = payload["check"]
+    return AvailabilityOut(
+        day=day.isoformat(),
+        service_id=service.id,
+        duration_minutes=service.duration_minutes,
+        working_hours=[WorkingWindowOut(start=item["start"], end=item["end"]) for item in payload["working_hours"]],
+        occupied=[_occupied_out(item) for item in payload["occupied"]],
+        free=[
+            FreeIntervalOut(
+                start_at=item.start,
+                end_at=item.end,
+                label=f"{format_time(item.start)}–{format_time(item.end)}",
+                fits_duration=item.fits_duration,
+            )
+            for item in payload["free"]
+        ],
+        check=(
+            AvailabilityCheckOut(
+                start_at=check.start_at,
+                end_at=check.end_at,
+                available=check.available,
+                outside_hours=check.outside_hours,
+                in_past=check.in_past,
+                message=check.message,
+                warnings=check.warnings,
+                conflicts=[_occupied_out(item) for item in check.conflicts],
+            )
+            if check is not None
+            else None
+        ),
+    )
+
+
 @router.get("/appointments", response_model=list[AppointmentOut])
 def list_appointments(
     phone: str | None = None,
@@ -267,11 +338,14 @@ def create_appointment_api(payload: AppointmentCreate, db: Session = Depends(get
             phone=phone,
             client_name=payload.client_name,
             service_id=payload.service_id,
-            start_at=payload.start_at,
+            start_at=as_local(payload.start_at),
             notes=payload.notes,
+            staff=True,
         )
     except (BookingError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        message = str(exc)
+        status = 409 if "occupato" in message.lower() or "sovrappone" in message.lower() else 400
+        raise HTTPException(status_code=status, detail=message) from exc
     db.refresh(appointment)
     appointment = db.query(Appointment).options(joinedload(Appointment.service)).filter_by(id=appointment.id).one()
     live_names = live_names_by_event_id([appointment])

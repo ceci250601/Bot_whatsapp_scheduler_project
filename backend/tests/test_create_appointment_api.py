@@ -98,8 +98,8 @@ def test_create_appointment_rejects_taken_slot_and_invalid_phone(client):
             "start_at": slot["start_at"],
         },
     )
-    assert taken.status_code == 400
-    assert "non è più disponibile" in taken.json()["detail"]
+    assert taken.status_code == 409
+    assert "Occupato" in taken.json()["detail"]
 
     invalid = client.post(
         "/api/appointments",

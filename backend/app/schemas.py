@@ -63,6 +63,47 @@ class SlotOut(BaseModel):
     label: str
 
 
+class OccupiedIntervalOut(BaseModel):
+    start_at: datetime
+    end_at: datetime
+    label: str
+    kind: str
+    appointment_id: int | None = None
+
+
+class FreeIntervalOut(BaseModel):
+    start_at: datetime
+    end_at: datetime
+    label: str
+    fits_duration: bool
+
+
+class WorkingWindowOut(BaseModel):
+    start: str
+    end: str
+
+
+class AvailabilityCheckOut(BaseModel):
+    start_at: datetime
+    end_at: datetime
+    available: bool
+    outside_hours: bool
+    in_past: bool
+    message: str
+    warnings: list[str] = []
+    conflicts: list[OccupiedIntervalOut] = []
+
+
+class AvailabilityOut(BaseModel):
+    day: str
+    service_id: int
+    duration_minutes: int
+    working_hours: list[WorkingWindowOut]
+    occupied: list[OccupiedIntervalOut]
+    free: list[FreeIntervalOut]
+    check: AvailabilityCheckOut | None = None
+
+
 class ConversationOut(BaseModel):
     phone: str
     lookup_id: str = ""

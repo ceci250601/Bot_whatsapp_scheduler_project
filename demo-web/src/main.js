@@ -171,16 +171,55 @@ function emptyAppointmentForm() {
     open: true,
     serviceId: defaultAppointmentServiceId(),
     day: state.selectedDay,
+    startTime: "",
     startAt: "",
     clientName: "",
     phone: "",
     notes: "",
-    slots: [],
+    availability: null,
     error: "",
-    loadingSlots: false,
+    loadingAvailability: false,
     submitting: false,
     shouldFocus: true,
   };
+}
+
+function romeLocalIso(day, time) {
+  if (!day || !time) return "";
+  const [year, month, dayNum] = day.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  if (![year, month, dayNum, hour, minute].every((value) => Number.isFinite(value))) return "";
+  let utc = Date.UTC(year, month - 1, dayNum, hour, minute, 0);
+  for (let i = 0; i < 4; i += 1) {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Rome",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      })
+        .formatToParts(new Date(utc))
+        .map((part) => [part.type, part.value]),
+    );
+    const asUtc = Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      Number(parts.hour),
+      Number(parts.minute),
+      Number(parts.second),
+    );
+    utc += Date.UTC(year, month - 1, dayNum, hour, minute, 0) - asUtc;
+  }
+  return new Date(utc).toISOString();
+}
+
+function intervalLabel(item) {
+  return `${formatTime(item.start_at)}–${formatTime(item.end_at)}`;
 }
 
 function privacyHint() {
@@ -417,24 +456,21 @@ function renderAgenda(body) {
   }
 }
 
-async function loadAppointmentFormSlots() {
+async function loadAppointmentAvailability({ keepError = false } = {}) {
   const form = state.appointmentForm;
   if (!form?.open || !form.serviceId || !form.day) return;
-  form.loadingSlots = true;
-  form.error = "";
-  renderAppointmentForm();
+  form.loadingAvailability = true;
+  if (!keepError) form.error = "";
+  form.startAt = form.startTime ? romeLocalIso(form.day, form.startTime) : "";
+  paintAppointmentAvailability();
   try {
-    form.slots = await api.slots(form.serviceId, form.day);
-    if (form.startAt && !form.slots.some((slot) => slot.start_at === form.startAt)) {
-      form.startAt = "";
-    }
+    form.availability = await api.availability(form.serviceId, form.day, form.startAt || undefined);
   } catch (error) {
-    form.slots = [];
-    form.startAt = "";
+    form.availability = null;
     form.error = error.message;
   } finally {
-    form.loadingSlots = false;
-    renderAppointmentForm();
+    form.loadingAvailability = false;
+    paintAppointmentAvailability();
   }
 }
 
@@ -442,12 +478,70 @@ async function openAppointmentForm() {
   state.agendaNotice = "";
   state.appointmentForm = emptyAppointmentForm();
   renderAppointmentForm();
-  await loadAppointmentFormSlots();
+  await loadAppointmentAvailability();
 }
 
 function closeAppointmentForm() {
   state.appointmentForm = null;
   renderAppointmentForm();
+}
+
+function paintAppointmentAvailability() {
+  const form = state.appointmentForm;
+  const panel = document.querySelector("#appointment-availability");
+  const errorNode = document.querySelector("#appointment-form-error");
+  if (errorNode) errorNode.textContent = form?.error || "";
+  if (!form?.open || !panel) return;
+
+  if (form.loadingAvailability) {
+    panel.innerHTML = `<p class="empty">Controllo disponibilità…</p>`;
+    return;
+  }
+
+  const availability = form.availability;
+  if (!availability) {
+    panel.innerHTML = `<p class="empty">Scegli servizio e giorno per vedere gli intervalli occupati e liberi.</p>`;
+    return;
+  }
+
+  const check = availability.check;
+  let statusHtml = `<p class="availability-status idle">Scegli un orario qualsiasi, anche fuori dalla griglia degli slot. Il controllo considera la durata del servizio.</p>`;
+  if (form.startTime && check) {
+    const kind = !check.available ? "busy" : check.outside_hours ? "warn" : "free";
+    const warnings = (check.warnings || []).map((item) => `<p class="availability-warning">${escapeHtml(item)}</p>`).join("");
+    statusHtml = `
+      <p class="availability-status ${kind}">${escapeHtml(check.message)}</p>
+      ${warnings}
+    `;
+  }
+
+  const occupied = availability.occupied || [];
+  const free = availability.free || [];
+  const occupiedHtml = occupied.length
+    ? occupied.map((item) => `<li>${escapeHtml(item.label)}</li>`).join("")
+    : `<li class="muted">Nessun intervallo occupato in questo giorno.</li>`;
+  const freeHtml = free.length
+    ? free
+        .map((item) => {
+          const note = item.fits_duration ? "" : " · troppo breve per questo servizio";
+          return `<li>${escapeHtml(item.label || intervalLabel(item))}${escapeHtml(note)}</li>`;
+        })
+        .join("")
+    : `<li class="muted">Nessun intervallo libero negli orari di apertura.</li>`;
+
+  panel.innerHTML = `
+    ${statusHtml}
+    <div class="day-occupancy">
+      <section>
+        <h3>Occupati</h3>
+        <ul>${occupiedHtml}</ul>
+      </section>
+      <section>
+        <h3>Liberi</h3>
+        <ul>${freeHtml}</ul>
+      </section>
+    </div>
+  `;
 }
 
 function renderAppointmentForm() {
@@ -456,18 +550,17 @@ function renderAppointmentForm() {
   if (!form?.open || state.tab !== "agenda") return;
 
   const services = activeServices();
-  const horizon = state.settings?.booking_horizon_days;
   const privacyNote = state.settings?.privacy_minimal_db
     ? "Con la privacy attiva il nome e il telefono non restano in chiaro sul server: in agenda compare il codice Cliente #XXXX, oppure il nome letto da Google Calendar se è attivo."
     : "Nome e telefono restano visibili in agenda.";
   const modal = el(`
     <div class="modal-backdrop" id="appointment-modal" role="presentation">
-      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="appointment-form-title">
+      <div class="modal-card appointment-modal" role="dialog" aria-modal="true" aria-labelledby="appointment-form-title">
         <div class="modal-header">
           <h2 id="appointment-form-title">Nuovo appuntamento</h2>
           <button class="ghost" id="appointment-form-close" type="button">Chiudi</button>
         </div>
-        <p class="hint">Per prenotazioni prese al telefono o in studio. Non invia un WhatsApp di conferma: il promemoria parte dopo con lo scheduler o con Invia promemoria. ${escapeHtml(privacyNote)}</p>
+        <p class="hint">Per prenotazioni prese al telefono o in studio. Puoi scegliere qualsiasi orario: il controllo usa la durata del servizio. Non invia un WhatsApp di conferma: il promemoria parte dopo in automatico, oppure subito con Invia promemoria. ${escapeHtml(privacyNote)}</p>
         <form class="appointment-form" id="appointment-form">
           <label>
             Servizio
@@ -477,10 +570,11 @@ function renderAppointmentForm() {
             Giorno
             <input name="day" type="date" required value="${escapeHtml(form.day)}" />
           </label>
-          <fieldset class="slot-fieldset">
-            <legend>Orario libero</legend>
-            <div class="slot-picker" id="appointment-slots"></div>
-          </fieldset>
+          <label>
+            Orario di inizio
+            <input name="start_time" type="time" step="60" required value="${escapeHtml(form.startTime)}" />
+          </label>
+          <div class="full availability-panel" id="appointment-availability"></div>
           <label>
             Nome cliente
             <input name="client_name" required minlength="2" maxlength="120" value="${escapeHtml(form.clientName)}" placeholder="Nome e cognome" />
@@ -515,31 +609,14 @@ function renderAppointmentForm() {
     }
   }
 
-  const slotBox = modal.querySelector("#appointment-slots");
-  if (form.loadingSlots) {
-    slotBox.innerHTML = `<p class="empty">Caricamento degli orari liberi…</p>`;
-  } else if (!form.slots.length) {
-    const horizonHint = horizon
-      ? ` Gli slot sono calcolati fino a ${horizon} giorni in avanti, con il preavviso minimo dello studio.`
-      : "";
-    slotBox.innerHTML = `<p class="empty">Nessuno slot libero per questo giorno.${escapeHtml(horizonHint)}</p>`;
-  } else {
-    for (const slot of form.slots) {
-      const chip = el(`
-        <button type="button" class="slot-chip ${slot.start_at === form.startAt ? "selected" : ""}">${escapeHtml(slot.label)}</button>
-      `);
-      chip.addEventListener("click", () => {
-        form.startAt = slot.start_at;
-        form.error = "";
-        renderAppointmentForm();
-      });
-      slotBox.append(chip);
-    }
-  }
+  const timeInput = modal.querySelector("input[name=start_time]");
+  paintAppointmentAvailability();
 
   const syncFields = () => {
     form.serviceId = Number(serviceSelect.value) || null;
     form.day = modal.querySelector("input[name=day]").value;
+    form.startTime = timeInput.value;
+    form.startAt = form.startTime ? romeLocalIso(form.day, form.startTime) : "";
     form.clientName = modal.querySelector("input[name=client_name]").value;
     form.phone = modal.querySelector("input[name=phone]").value;
     form.notes = modal.querySelector("textarea[name=notes]").value;
@@ -555,13 +632,19 @@ function renderAppointmentForm() {
   });
   serviceSelect.addEventListener("change", async () => {
     syncFields();
-    form.startAt = "";
-    await loadAppointmentFormSlots();
+    await loadAppointmentAvailability();
   });
   modal.querySelector("input[name=day]").addEventListener("change", async () => {
     syncFields();
-    form.startAt = "";
-    await loadAppointmentFormSlots();
+    await loadAppointmentAvailability();
+  });
+  timeInput.addEventListener("input", async () => {
+    syncFields();
+    await loadAppointmentAvailability();
+  });
+  timeInput.addEventListener("change", async () => {
+    syncFields();
+    await loadAppointmentAvailability();
   });
   modal.querySelector("#appointment-form").addEventListener("input", syncFields);
   modal.querySelector("#appointment-form").addEventListener("submit", async (event) => {
@@ -589,8 +672,13 @@ async function submitAppointmentForm() {
     renderAppointmentForm();
     return;
   }
-  if (!form.startAt) {
-    form.error = "Scegli un orario libero.";
+  if (!form.startTime || !form.startAt) {
+    form.error = "Scegli un orario di inizio.";
+    renderAppointmentForm();
+    return;
+  }
+  if (form.availability?.check && !form.availability.check.available) {
+    form.error = form.availability.check.message;
     renderAppointmentForm();
     return;
   }
@@ -624,8 +712,8 @@ async function submitAppointmentForm() {
   } catch (error) {
     form.submitting = false;
     form.error = error.message;
-    if (/non è più disponibile/i.test(error.message)) {
-      await loadAppointmentFormSlots();
+    if (/occupato|sovrappone|già passato/i.test(error.message)) {
+      await loadAppointmentAvailability({ keepError: true });
       form.error = error.message;
     }
     renderAppointmentForm();

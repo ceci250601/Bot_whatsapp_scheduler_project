@@ -412,6 +412,63 @@ button { cursor: pointer; }
   color: white;
   border-color: var(--leaf);
 }
+.appointment-modal { width: min(640px, 100%); }
+.availability-panel {
+  display: grid;
+  gap: 10px;
+}
+.availability-status {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-weight: 700;
+}
+.availability-status.idle {
+  background: #f4efe6;
+  color: var(--muted);
+  font-weight: 600;
+}
+.availability-status.free {
+  background: #e7f3ea;
+  color: #1f4a37;
+}
+.availability-status.busy {
+  background: #f3d9d6;
+  color: var(--danger);
+}
+.availability-status.warn {
+  background: #f4e4c4;
+  color: #7a5a16;
+}
+.availability-warning {
+  margin: 0;
+  color: #7a5a16;
+  font-weight: 600;
+}
+.day-occupancy {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.day-occupancy section {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+  background: white;
+}
+.day-occupancy h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+.day-occupancy ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 500;
+}
+.day-occupancy .muted { color: var(--muted); list-style: none; margin-left: -18px; }
 .modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -423,7 +480,7 @@ button { cursor: pointer; }
 @media (max-width: 980px) {
   .layout { height: auto; min-height: calc(100vh - 180px); }
   .phone, .dashboard { min-height: 720px; }
-  .hour-row, .service-form, .appointment-form { grid-template-columns: 1fr; }
+  .hour-row, .service-form, .appointment-form, .day-occupancy { grid-template-columns: 1fr; }
   .slot-picker { max-height: 148px; }
   .modal-card { padding: 14px; }
   .calendar-cell, .calendar-cell.empty-cell { min-height: 84px; }

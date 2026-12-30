@@ -15,6 +15,7 @@ from app.privacy import (
     session_for,
     storage_key,
 )
+from app.scheduling.availability import as_local, staff_start_is_available
 from app.scheduling.slots import slot_is_available
 from app.timeutils import ensure_aware, now_local
 
@@ -61,6 +62,7 @@ def create_appointment(
     start_at: datetime,
     notes: str = "",
     now: datetime | None = None,
+    staff: bool = False,
 ) -> Appointment:
     real_phone = _resolve_phone(phone)
     remember_session(real_phone, client_name=client_name)
@@ -69,15 +71,20 @@ def create_appointment(
         raise BookingError("Inserisci un nome valido.")
 
     service = _get_active_service(db, service_id)
-    start_at = ensure_aware(start_at)
+    start_at = as_local(start_at) if staff else ensure_aware(start_at)
     now = now or now_local()
 
     try:
-        available = slot_is_available(db, service, start_at, now=now)
+        if staff:
+            check = staff_start_is_available(db, service, start_at, now=now)
+            if not check.available:
+                raise BookingError(check.message)
+        else:
+            available = slot_is_available(db, service, start_at, now=now)
+            if not available:
+                raise BookingError("Questo orario non è più disponibile. Scegli un altro slot.")
     except CalendarError as exc:
         raise BookingError(exc.message) from exc
-    if not available:
-        raise BookingError("Questo orario non è più disponibile. Scegli un altro slot.")
 
     end_at = start_at + timedelta(minutes=service.duration_minutes)
     phone_digest = hash_phone(real_phone)

@@ -74,7 +74,7 @@ Orari iniziali: lunedì–venerdì 09:00–13:00 e 14:30–19:00, sabato 09:00�
 
 Nella scheda **Servizi** puoi aggiungere un trattamento, disattivarlo o riattivarlo, oppure eliminarlo in modo definitivo. Un servizio **disattivato** resta in elenco, sparisce dalle nuove prenotazioni e si può riattivare in qualsiasi momento. Un servizio **eliminato** non si può recuperare: se ci sono appuntamenti confermati futuri l'eliminazione viene rifiutata, così puoi prima annullarli o limitarti a disattivare il servizio.
 
-Il motore calcola gli slot in base a durata del trattamento, fasce di apertura, preavviso minimo e appuntamenti già confermati. Due clienti non possono occupare lo stesso intervallo.
+Il motore calcola gli slot in base a durata del trattamento, fasce di apertura, preavviso minimo e appuntamenti già confermati. Due clienti non possono occupare lo stesso intervallo. Dalla dashboard lo studio può invece inserire un orario qualsiasi: il controllo usa sempre la durata del servizio e rifiuta le sovrapposizioni.
 
 ## Test dalla Demo Web
 
@@ -106,7 +106,7 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 
 1. Apri la scheda **Agenda studio**: compare il calendario del mese, con settimana che inizia di lunedì. Usa **Mese precedente**, **Mese successivo** e **Oggi** per spostarti.
 2. Ogni giorno mostra gli appuntamenti con orario, servizio e cliente. Tocca un giorno per vedere il dettaglio e, se serve, annullare una prenotazione.
-3. Per inserire una prenotazione presa al telefono o in studio, tocca **Nuovo appuntamento**. Si apre un modulo con servizio, giorno (già impostato sulla data selezionata in calendario), orari liberi, nome, telefono e note facoltative. Il telefono può essere scritto con o senza `+39`. Al salvataggio l'appuntamento compare in agenda e lo slot non è più libero. **Non** parte un messaggio WhatsApp di conferma: il promemoria si invia dopo, con lo scheduler o con **Invia promemoria**.
+3. Per inserire una prenotazione presa al telefono o in studio, tocca **Nuovo appuntamento**. Si apre un modulo con servizio, giorno (già impostato sulla data selezionata in calendario), orario di inizio libero (qualsiasi minuto, ad esempio 12:37), nome, telefono e note facoltative. Appena scegli l'orario, e ogni volta che cambi servizio o giorno, il modulo indica se quell'intervallo è libero o occupato in base alla durata del servizio, e mostra gli intervalli occupati e liberi della giornata. Il telefono può essere scritto con o senza `+39`. Al salvataggio l'appuntamento compare in agenda. **Non** parte un messaggio WhatsApp di conferma: il promemoria parte dopo in automatico con lo scheduler, oppure subito con **Invia promemoria**.
 4. Con la privacy attiva (`PRIVACY_MINIMAL_DB=true`, valore predefinito) e Calendar spento, l'appuntamento compare con un codice anonimo del tipo `Cliente #XXXX` (ad esempio `Cliente #A3F9`). Il codice è ricavato dall'hash HMAC del numero WhatsApp. Se `GOOGLE_CALENDAR_ENABLED=true`, agenda e conversazioni mostrano il nome letto al volo dall'evento Calendar. Con `PRIVACY_MINIMAL_DB=false` la dashboard mostra i nomi salvati sul server.
 5. Apri la scheda **Slot liberi**, scegli lo stesso servizio e lo stesso giorno: lo slot appena occupato non è più disponibile.
 6. Dopo uno spostamento o un annullamento, ricontrolla Agenda e Slot liberi: l'elenco si aggiorna da solo.
@@ -116,10 +116,11 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 
 1. Apri [http://localhost:8080](http://localhost:8080) e vai su **Agenda studio**.
 2. Tocca il giorno desiderato nel calendario, poi **Nuovo appuntamento**.
-3. Scegli un servizio attivo, conferma o cambia il giorno, e seleziona uno degli orari liberi proposti.
-4. Inserisci nome e cellulare italiano (`333…` oppure `+39 333…`). Le note sono facoltative.
-5. Tocca **Salva appuntamento**. Se lo slot è appena stato occupato o il telefono non è valido, il modulo mostra l'errore in italiano e resta aperto.
-6. Controlla il calendario del mese e il dettaglio del giorno: la nuova prenotazione è in elenco. Funziona in ogni `WHATSAPP_MODE` e sia con privacy attiva sia con `PRIVACY_MINIMAL_DB=false`.
+3. Scegli un servizio attivo, conferma o cambia il giorno, e inserisci un orario di inizio qualsiasi (anche 12:37, non solo gli slot del bot).
+4. Controlla il messaggio sotto l'orario: **Libero: 12:37–13:27** se la durata del servizio non incontra altri impegni, oppure **Occupato: si sovrappone a …** con cliente, fascia e servizio. Sotto trovi anche l'elenco **Occupati** e **Liberi** del giorno. Se l'orario è fuori apertura compare un avviso, ma in studio puoi comunque salvare.
+5. Inserisci nome e cellulare italiano (`333…` oppure `+39 333…`). Le note sono facoltative.
+6. Tocca **Salva appuntamento**. Se l'intervallo si sovrappone a un appuntamento confermato o a un impegno di Google Calendar, oppure il telefono non è valido, il modulo mostra l'errore in italiano e resta aperto.
+7. Controlla il calendario del mese e il dettaglio del giorno: la nuova prenotazione è in elenco. Funziona in ogni `WHATSAPP_MODE` e sia con privacy attiva sia con `PRIVACY_MINIMAL_DB=false`. Il flusso WhatsApp delle clienti continua a proporre solo gli slot della griglia.
 
 ### 3b. Gestisci i servizi
 
@@ -455,7 +456,7 @@ TWILIO_REMINDER_CONTENT_VARIABLES={"1":"date","2":"time"}
    - **privacy attiva:** `PRIVACY_MINIMAL_DB=true` e `GOOGLE_CALENDAR_ENABLED=true`, così il numero viene letto dall'evento Calendar al momento dell'invio.
 4. Nella console Twilio apri il template Content che vuoi usare per il promemoria. Copia il **Content SID** (inizia di solito con `HX`) e annota le variabili del corpo, ad esempio `{{1}}` e `{{2}}`. Non serve un percorso di menu preciso: SID e variabili sono visibili nei dettagli del template. Adatta `TWILIO_REMINDER_CONTENT_VARIABLES` ai campi del template. Campi disponibili: `date` (es. `giovedì 31 dicembre`), `time` (es. `10:00`), `service`, `studio`, `datetime` (es. `giovedì 31 dicembre alle 10:00`). Il default `{"1":"date","2":"time"}` va bene se il template ha data e ora in quest'ordine.
 5. Riavvia lo stack: `docker compose up --build -d`.
-6. Dalla dashboard, senza curl: apri [http://localhost:8080](http://localhost:8080), vai su **Agenda studio** e tocca **Nuovo appuntamento**. Scegli servizio, giorno e uno slot libero circa **19 ore** dopo l'ora attuale, dentro gli orari dello studio. Con anticipo di 20 ore l'appuntamento entra subito nella finestra del promemoria. Inserisci il **tuo** numero WhatsApp (con o senza `+39`) e salva. La creazione **non** invia un messaggio di conferma.
+6. Dalla dashboard, senza curl: apri [http://localhost:8080](http://localhost:8080), vai su **Agenda studio** e tocca **Nuovo appuntamento**. Scegli servizio, giorno e un orario circa **19 ore** dopo l'ora attuale, dentro gli orari dello studio. Con anticipo di 20 ore l'appuntamento entra subito nella finestra del promemoria. Inserisci il **tuo** numero WhatsApp (con o senza `+39`) e salva. La creazione **non** invia un messaggio di conferma.
 7. Attendi al massimo `REMINDER_CHECK_INTERVAL_SECONDS` (default 300, cioè 5 minuti), oppure tocca subito **Invia promemoria** nella stessa scheda Agenda.
 8. Cosa aspettarsi:
    - sul telefono arriva il template Twilio, con data e ora dell'appuntamento;
@@ -615,11 +616,12 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `GET` | `/api/conversations/{phone}/messages` | Storico chat |
 | `POST` | `/api/conversations/{phone}/handover` | Pausa o riattiva il bot (`{"active": true/false}`) |
 | `GET` | `/api/appointments` | Agenda (`day`, `month=AAAA-MM`, `from_day`, `to_day`, `phone`, `status`) |
-| `POST` | `/api/appointments` | Crea appuntamento (`phone`, `client_name`, `service_id`, `start_at`, `notes` facoltative). Dalla dashboard: **Agenda studio** → **Nuovo appuntamento** |
+| `POST` | `/api/appointments` | Crea appuntamento dalla dashboard (`phone`, `client_name`, `service_id`, `start_at`, `notes` facoltative). Accetta qualsiasi minuto; `409` se si sovrappone a un impegno esistente. Dalla dashboard: **Agenda studio** → **Nuovo appuntamento** |
 | `POST` | `/api/appointments/{id}/cancel` | Annulla |
 | `POST` | `/api/appointments/{id}/reschedule` | Sposta (`start_at` in query) |
 | `POST` | `/api/reminders/run` | Invia i promemoria in scadenza (`include_tomorrow=true` include anche domani) |
-| `GET` | `/api/slots` | Slot liberi (`service_id`, `day`) |
+| `GET` | `/api/slots` | Slot liberi della griglia WhatsApp (`service_id`, `day`) |
+| `GET` | `/api/availability` | Occupazione del giorno e controllo di un orario libero (`service_id`, `day`, `start_at` facoltativo) |
 | `GET` `POST` `PATCH` | `/api/services` | Elenco, creazione, aggiornamento e disattivazione servizi |
 | `DELETE` | `/api/services/{service_id}` | Eliminazione definitiva; `409` se ci sono appuntamenti confermati futuri |
 | `GET` `PUT` | `/api/working-hours` | Lettura e sostituzione orari |
@@ -649,7 +651,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, creazione appuntamento da API/dashboard, eliminazione definitiva dei servizi, promemoria automatici (incluso l'invio Twilio con `ContentSid`) e link calendario (Google e file `.ics`).
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, creazione appuntamento da API/dashboard (anche a orario libero, con rifiuto delle sovrapposizioni e controllo `/api/availability`), eliminazione definitiva dei servizi, promemoria automatici (incluso l'invio Twilio con `ContentSid`) e link calendario (Google e file `.ics`).
 
 ## Sviluppo senza Docker
 
