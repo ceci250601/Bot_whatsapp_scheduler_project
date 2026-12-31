@@ -11,7 +11,7 @@ Sono disponibili tre modalità:
 Il repository include:
 
 - un **backend** FastAPI con webhook Meta, webhook Twilio, motore di disponibilità e flusso conversazionale in italiano (`Europe/Rome`);
-- una **demo web** a schede a tutta larghezza: chat a pagina intera, agenda mensile con creazione, modifica ed eliminazione appuntamento, slot, servizi, orari e conversazioni. Gli orari in dashboard sono sempre in formato 24 ore (`HH:MM`);
+- una **demo web** a schede a tutta larghezza: chat a pagina intera, agenda mensile con creazione, modifica ed eliminazione appuntamento, slot, servizi, orari, conversazioni e sicurezza. Gli orari in dashboard sono sempre in formato 24 ore (`HH:MM`);
 - **PostgreSQL** e avvio completo con Docker Compose.
 
 ## Come si inserisce nel setup multi-utente Meta
@@ -61,6 +61,8 @@ docker compose up --build
 Poi apri [http://localhost:8080](http://localhost:8080). Per i test passo-passo della logica del bot, senza credenziali, usa la guida **Test dalla Demo Web** più sotto.
 
 Per fermare lo stack: `docker compose down`. I dati restano nel volume `postgres_data`.
+
+I valori predefiniti di `.env.example` servono solo alla demo locale. All'avvio il backend scrive un **WARNING** se `POSTGRES_PASSWORD`, `META_VERIFY_TOKEN` o `PRIVACY_HASH_PEPPER` sono ancora quelli di sviluppo. In produzione cambiali. Se il volume `postgres_data` esiste già, modificare `POSTGRES_PASSWORD` nel file `.env` **non** cambia la password già salvata in PostgreSQL: va aggiornata nel database, oppure va ricreato il volume solo se puoi perdere i dati.
 
 ### Servizi e orari predefiniti
 
@@ -703,25 +705,18 @@ npm run dev
 
 La demo di sviluppo è su [http://localhost:5173](http://localhost:5173) e inoltra le API al backend sulla porta 8000.
 
----
-## Sikurezza e Best Practice
+## Sicurezza, backup e CI
 
-### Variabili d ambiente mandatory
-Alcune variabili non hanno piu valori di default e devono essere definite in .env:
-- POSTGRES_PASSWORD — password del database PostgreSQL
-- META_VERIFY_TOKEN — token di verifica webhook Meta
-- PRIVACY_HASH_PEPPER — pepper per hash dei dati personali
+La scheda **Sicurezza** della dashboard riassume privacy, variabili da cambiare in produzione e backup.
 
-### Performance backend
-Il backend ora usa gunicorn con multiple worker Uvicorn:
-- Variabile UVICORN_WORKERS (default: 4)
+Il backend Docker gira con **un solo processo** Uvicorn. I timer dei promemoria stanno in memoria: più worker manderebbero lo stesso WhatsApp più volte. Non usare gunicorn con più worker.
 
-### CI/CD
-GitHub Actions in .github/workflows/ci.yml per test automatici
+Backup manuale del database, con lo stack già avviato:
 
-### Backup database
-Servizio backup in docker-compose (profilo opzionale):
+```bash
 docker compose --profile backup run --rm backup
+```
 
-### Tab Sikurezza nella webapp
-Nuovo tab Sicurezza nella dashboard con best practice per la riflessologa
+Il file SQL viene salvato in `./backups/`. I backup più vecchi di 7 giorni vengono eliminati. Il servizio usa `PGPASSWORD` e si collega al database `db`.
+
+Su GitHub, il workflow `.github/workflows/ci.yml` installa le dipendenze, esegue `pytest`, i test del frontend, `docker compose config` e la build delle immagini.

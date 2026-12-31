@@ -495,10 +495,6 @@ async function refreshDashboard() {
   if (!state.slotServiceId && services.find((item) => item.active)) {
     state.slotServiceId = services.find((item) => item.active).id;
   }
-  if (state.tab === "security") {
-    renderSecurity(body);
-    return;
-  }
   if (state.tab === "agenda") {
     state.monthAppointments = await api.appointments({
       status: "confirmed",
@@ -1484,54 +1480,32 @@ async function boot() {
 boot();
 
 function renderSecurity(body) {
+  const privacyOn = state.settings?.privacy_minimal_db !== false;
+  const privacyText = privacyOn
+    ? "Privacy attiva (PRIVACY_MINIMAL_DB=true): in agenda e conversazioni compare il codice Cliente #XXXX. Nome e numero non restano in chiaro sul database."
+    : "Privacy disattivata (PRIVACY_MINIMAL_DB=false): agenda e conversazioni mostrano nome e numero salvati sul server.";
   body.innerHTML = `
     <div class="security-panel">
-      <h2>🔒 Sicurezza e Best Practice</h2>
-      
+      <p class="hint">Controlli utili prima di usare la demo fuori dal PC locale. Il backend resta un solo processo, così i timer dei promemoria non partono due volte.</p>
       <section class="security-section">
-        <h3>Variabili dAmbiente Obbligatorie</h3>
-        <p>Alcune configurazioni <strong>non hanno valori di default</strong> e devono essere definite nel file <code>.env</code>:</p>
+        <h3>Variabili d'ambiente</h3>
+        <p>In locale la demo parte anche con i valori predefiniti. Prima della produzione cambia almeno:</p>
         <ul>
-          <li><code>POSTGRES_PASSWORD</code> — Password sicura per il database PostgreSQL</li>
-          <li><code>META_VERIFY_TOKEN</code> — Token di verifica per i webhook Meta</li>
-          <li><code>PRIVACY_HASH_PEPPER</code> — Pepper casuale per l'hashing dei dati personali</li>
+          <li><code>POSTGRES_PASSWORD</code>: password del database. Se il volume <code>postgres_data</code> esiste già, cambiare la variabile non aggiorna la password dentro PostgreSQL.</li>
+          <li><code>META_VERIFY_TOKEN</code>: deve coincidere con il token salvato nella dashboard Meta.</li>
+          <li><code>PRIVACY_HASH_PEPPER</code>: valore lungo e casuale per l'hash del telefono.</li>
         </ul>
       </section>
-      
       <section class="security-section">
-        <h3>🔐 Privacy dei Dati</h3>
-        <p>Il sistema è configurato per minimizzare la conservazione dei dati personali:</p>
-        <ul>
-          <li>Nome e telefono delle clienti <strong>non vengono salvati</strong> sul database (modalità privacy minimale)</li>
-          <li>In agenda e conversazioni compare un <strong>codice cliente</strong> (es. Cliente #1234) generato dal numero</li>
-          <li>Se Google Calendar è attivo, i dati si aggiornano direttamente sull'evento senza essere memorizzati localmente</li>
-        </ul>
+        <h3>Privacy dei dati</h3>
+        <p>${escapeHtml(privacyText)}</p>
+        <p>Con Google Calendar attivo e privacy attiva, nome e telefono si possono leggere dall'evento senza salvarli sul database.</p>
       </section>
-      
       <section class="security-section">
-        <h3>⚡ Performance</h3>
-        <p>Il backend usa <strong>gunicorn</strong> con worker multipli per gestire meglio il carico:</p>
-        <ul>
-          <li>Variabile <code>UVICORN_WORKERS</code> (default: 4 worker)</li>
-          <li>Configurabile nel file <code>.env</code></li>
-        </ul>
-      </section>
-      
-      <section class="security-section">
-        <h3>💾 Backup</h3>
-        <p>Per fare un backup manuale del database:</p>
+        <h3>Backup</h3>
+        <p>Per un backup manuale del database:</p>
         <pre><code>docker compose --profile backup run --rm backup</code></pre>
-        <p>I backup vengono salvati nella cartella <code>./backups/</code> e ruotati automaticamente.</p>
-      </section>
-      
-      <section class="security-section">
-        <h3>📋 Raccomandazioni</h3>
-        <ul>
-          <li>Cambia le password di default prima di mettere in produzione</li>
-          <li>Genera un <code>PRIVACY_HASH_PEPPER</code> casuale e sicuro</li>
-          <li>Esegui backup regolari del database</li>
-          <li>Mantieni aggiornate le dipendenze</li>
-        </ul>
+        <p>Il file finisce in <code>./backups/</code>. I backup più vecchi di 7 giorni vengono eliminati.</p>
       </section>
     </div>
   `;

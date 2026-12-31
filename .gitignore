@@ -23,6 +23,7 @@ demo-web/.vite/
 *.db
 *.sqlite
 postgres-data/
+backups/
 
 # OS / IDE
 .DS_Store

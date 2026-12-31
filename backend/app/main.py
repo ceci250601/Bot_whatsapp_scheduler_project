@@ -1,5 +1,5 @@
 import logging
-import time
+import time as time_module
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -51,12 +51,40 @@ def init_db(retries: int = 20) -> None:
         except OperationalError as exc:
             last_error = exc
             logger.warning("Database non pronto (tentativo %s/%s)", attempt + 1, retries)
-            time.sleep(1.5)
+            time_module.sleep(1.5)
     raise RuntimeError("Impossibile inizializzare il database") from last_error
+
+
+INSECURE_DEFAULTS = {
+    "PRIVACY_HASH_PEPPER": {
+        "cambia-questo-pepper-in-produzione",
+        "CHANGE_ME_GENERATE_SECURE_RANDOM_VALUE",
+    },
+    "META_VERIFY_TOKEN": {
+        "riflessologia-verify-token",
+        "CHANGE_ME_IN_PRODUCTION",
+    },
+}
+
+
+def warn_insecure_defaults() -> list[str]:
+    """Avvisa se restano i valori di sviluppo. Non blocca l'avvio locale."""
+    settings = get_settings()
+    warnings: list[str] = []
+    if settings.privacy_hash_pepper in INSECURE_DEFAULTS["PRIVACY_HASH_PEPPER"]:
+        warnings.append("PRIVACY_HASH_PEPPER usa ancora il valore di sviluppo")
+    if settings.meta_verify_token in INSECURE_DEFAULTS["META_VERIFY_TOKEN"]:
+        warnings.append("META_VERIFY_TOKEN usa ancora il valore di sviluppo")
+    if "scheduler:scheduler@" in (settings.database_url or "") or settings.database_url.endswith("://scheduler:scheduler@db:5432/scheduler"):
+        warnings.append("POSTGRES_PASSWORD usa ancora il valore di sviluppo")
+    for message in warnings:
+        logger.warning("Configurazione non sicura per la produzione: %s. Cambiala nel file .env.", message)
+    return warnings
 
 
 @app.on_event("startup")
 def on_startup() -> None:
+    warn_insecure_defaults()
     init_db()
     start_reminder_scheduler()
 
