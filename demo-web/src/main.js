@@ -1382,7 +1382,10 @@ function mount() {
           <h1>Studio di Riflessologia</h1>
           <p>Demo del bot WhatsApp per prenotare, spostare e annullare gli appuntamenti.</p>
         </div>
-        <div class="mode-pill" id="mode-pill">Caricamento…</div>
+        <div style="display:flex; gap:8px; align-items:center">
+          <button class="ghost" id="guide-btn" type="button" style="background:#3498db; color:white">❓ Guida</button>
+          <div class="mode-pill" id="mode-pill">Caricamento…</div>
+        </div>
       </header>
       <nav class="tabs" aria-label="Sezioni della demo">
         ${TABS.map((tab) => `<button data-tab="${tab.id}" class="${tab.id === state.tab ? "active" : ""}" type="button">${tab.label}</button>`).join("")}
@@ -1424,6 +1427,20 @@ function mount() {
           <div class="dash-body" id="dash-body"></div>
         </section>
       </main>
+    </div>
+    <div id="tutorial-overlay" hidden style="position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:9999; display:flex; align-items:center; justify-content:center">
+      <div style="background:white; border-radius:12px; padding:24px; max-width:500px; width:90%; box-shadow:0 4px 20px rgba(0,0,0,0.3)">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px">
+          <h2 id="tutorial-title" style="margin:0"></h2>
+          <button id="tutorial-close" type="button" style="background:none; border:none; font-size:24px; cursor:pointer">×</button>
+        </div>
+        <p id="tutorial-text" style="line-height:1.6; min-height:80px"></p>
+        <div style="display:flex; justify-content:space-between; margin-top:20px">
+          <button id="tutorial-prev" type="button" class="ghost">← Indietro</button>
+          <span id="tutorial-step" style="color:#666"></span>
+          <button id="tutorial-next" type="button" class="primary">Avanti →</button>
+        </div>
+      </div>
     </div>
   `;
 
@@ -1495,6 +1512,50 @@ function mount() {
     await api.operator(state.phone, text);
     await loadAll();
   });
+  // Tutorial interattivo
+  const tutorialSteps = [
+    { title: "Benvenuta! 👋", text: "Questa è la webapp del tuo studio di riflessologia. Ti guiderò passo passo per usarla al meglio." },
+    { title: "💬 Chat", text: "Na scheda Chat vedi la conversazione con il cliente. Qui puoi:\n- Vedere i messaggi del bot e del cliente\n- Scrivere come operatrice (dopo aver premuto 'Passa a operatrice')\n- Svuotare la chat con il pulsante 🗑️\n- Cambiare cliente dal menu a tendina" },
+    { title: "🤖 Bot vs Operatrice", text: "Quando vedi il badge verde 🤖, il BOT sta rispondendo automaticamente.\nQuando vedi il banner arancione 👤, stai rispondendo TU come operatrice.\nUsa il pulsante 'Passa a operatrice' / 'Riprendi bot' per cambiare modalità." },
+    { title: "📅 Agenda studio", text: "Na scheda Agenda vedi tutti gli appuntamenti.\n- Clicca su un giorno nel calendario per vedere gli appuntamenti\n- Pulsante 'Nuovo appuntamento' per inserirne uno manualmente\n- Pulsante 'Invia promemoria' per mandare i promemoria via WhatsApp" },
+    { title: "⚙️ Servizi e Orari", text: "Nelle schede Servizi e Orari configuri:\n- I servizi ofertati (massaggi, reflexology, ecc.)\n- Gli orari di apertura dello studio\n- Gli slot disponibili per la prenotazione" },
+    { title: "🔒 Sicurezza", text: "Na scheda Sicurezza trovi informazioni su:\n- Dove sono salvati i dati\n- Chi può vedere i dati\n- Quanto è sicuro il sistema" },
+    { title: "Fatto! 🎉", text: "Ora conosci tutte le funzionalità. Se hai dubbi, puoi riaprire questa guida premendo il pulsante 'Guida' in alto a destra." },
+  ];
+  let tutorialStep = 0;
+  const overlay = root.querySelector("#tutorial-overlay");
+  const titleEl = root.querySelector("#tutorial-title");
+  const textEl = root.querySelector("#tutorial-text");
+  const stepEl = root.querySelector("#tutorial-step");
+  const prevBtn = root.querySelector("#tutorial-prev");
+  const nextBtn = root.querySelector("#tutorial-next");
+
+  function showTutorialStep() {
+    const step = tutorialSteps[tutorialStep];
+    titleEl.textContent = step.title;
+    textEl.textContent = step.text;
+    stepEl.textContent = `${tutorialStep + 1} / ${tutorialSteps.length}`;
+    prevBtn.disabled = tutorialStep === 0;
+    nextBtn.textContent = tutorialStep === tutorialSteps.length - 1 ? "Fine ✓" : "Avanti →";
+  }
+
+  root.querySelector("#guide-btn").addEventListener("click", () => {
+    tutorialStep = 0;
+    showTutorialStep();
+    overlay.hidden = false;
+  });
+  root.querySelector("#tutorial-close").addEventListener("click", () => { overlay.hidden = true; });
+  prevBtn.addEventListener("click", () => {
+    if (tutorialStep > 0) { tutorialStep--; showTutorialStep(); }
+  });
+  nextBtn.addEventListener("click", () => {
+    if (tutorialStep < tutorialSteps.length - 1) { tutorialStep++; showTutorialStep(); }
+    else { overlay.hidden = true; }
+  });
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) overlay.hidden = true;
+  });
+
   root.querySelectorAll(".tabs button").forEach((button) => {
     button.addEventListener("click", async () => {
       state.tab = button.dataset.tab;
