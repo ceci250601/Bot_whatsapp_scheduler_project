@@ -1434,7 +1434,8 @@ function mount() {
         <button id="tour-close" type="button" style="background:none; border:none; color:white; font-size:24px; cursor:pointer">×</button>
       </div>
       <div id="tour-text" style="line-height:1.6; margin-bottom:12px"></div>
-      <div id="tour-hint" style="font-size:13px; color:#f39c12; font-weight:bold"></div>
+      <div id="tour-hint" style="font-size:13px; color:#f39c12; font-weight:bold; margin-bottom:12px"></div>
+      <button id="tour-next" type="button" style="background:#3498db; color:white; border:none; padding:8px 16px; border-radius:6px; cursor:pointer; width:100%">Avanti →</button>
     </div>
   `;
 
@@ -1528,6 +1529,9 @@ function mount() {
     tourText.textContent = step.text;
     tourHint.textContent = step.hint || "";
     tourTooltip.hidden = false;
+    const nextBtn = root.querySelector("#tour-next");
+    nextBtn.style.display = step.hint ? "none" : "block";
+    nextBtn.textContent = tourStep === tourSteps.length - 1 ? "Fine ✓" : "Avanti →";
   }
 
   function nextTour() {
@@ -1545,6 +1549,9 @@ function mount() {
   });
   root.querySelector("#tour-close").addEventListener("click", () => {
     tourTooltip.hidden = true;
+  });
+  root.querySelector("#tour-next").addEventListener("click", () => {
+    nextTour();
   });
 
   // Avanza il tour quando l'utente fa l'azione richiesta
