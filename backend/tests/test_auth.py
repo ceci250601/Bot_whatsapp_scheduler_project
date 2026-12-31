@@ -1,5 +1,5 @@
-from app.models import User
-from app.security import hash_password
+from app.models import Appointment, User, UserSession
+from app.security import hash_password, hash_session_token
 
 
 def test_register_trims_names_and_login_returns_session(client):
@@ -93,6 +93,49 @@ def test_logout_revokes_session_and_protected_api(client):
     assert client.get("/api/auth/me").status_code == 401
     assert client.get("/api/settings").status_code == 401
     assert client.get("/api/settings", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def test_delete_account_requires_password_and_removes_only_that_user(client, db, plantare):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from tests.conftest import make_appointment
+
+    other = client.post(
+        "/api/auth/register",
+        json={
+            "nome": "Sara",
+            "cognome": "Blu",
+            "email": "sara@example.com",
+            "password": "password123",
+            "phone": "3334445566",
+        },
+    )
+    assert other.status_code == 200, other.text
+    appointment = make_appointment(
+        db,
+        plantare,
+        datetime(2026, 12, 24, 10, 0, tzinfo=ZoneInfo("Europe/Rome")),
+    )
+    appointment_id = appointment.id
+
+    token = client.headers["Authorization"].split(" ", 1)[1]
+    wrong = client.request("DELETE", "/api/auth/me", json={"password": "sbagliata"})
+    assert wrong.status_code == 403
+    assert wrong.json()["detail"] == "Password non corretta."
+    assert client.get("/api/auth/me").status_code == 200
+
+    deleted = client.request("DELETE", "/api/auth/me", json={"password": "password123"})
+    assert deleted.status_code == 204
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    assert client.get("/api/settings", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    assert db.query(User).filter(User.email == "studio@example.com").one_or_none() is None
+    assert db.query(UserSession).filter(UserSession.token_hash == hash_session_token(token)).one_or_none() is None
+    assert db.query(User).filter(User.email == "sara@example.com").one_or_none() is not None
+    assert db.query(Appointment).filter(Appointment.id == appointment_id).one_or_none() is not None
+
+    other_login = client.post("/api/auth/login", json={"email": "sara@example.com", "password": "password123"})
+    assert other_login.status_code == 200
 
 
 def test_protected_api_rejects_missing_token(client):

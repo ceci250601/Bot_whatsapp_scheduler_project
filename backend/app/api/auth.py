@@ -2,7 +2,7 @@
 
 import secrets
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -34,6 +34,10 @@ class LoginRequest(BaseModel):
 class ProfileUpdate(BaseModel):
     nome: str
     cognome: str
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str
 
 
 def clean_name(value: str, label: str) -> str:
@@ -156,6 +160,20 @@ def update_me(data: ProfileUpdate, user: User = Depends(get_current_user), db: S
     db.commit()
     db.refresh(user)
     return public_user(user)
+
+
+@router.delete("/me", status_code=204)
+def delete_me(
+    data: DeleteAccountRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(data.password or "", user.password_hash):
+        raise HTTPException(status_code=403, detail="Password non corretta.")
+    db.query(UserSession).filter(UserSession.user_id == user.id).delete(synchronize_session=False)
+    db.delete(user)
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/logout")

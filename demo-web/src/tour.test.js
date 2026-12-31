@@ -53,6 +53,10 @@ function markupForTab(tab) {
   if (tab === "security") {
     return `${tabs}\n${securitySource}`;
   }
+  if (tab === "settings") {
+    const start = mainSource.indexOf("function renderSettings");
+    return `${tabs}\n${mainSource.slice(start)}`;
+  }
   return tabs;
 }
 

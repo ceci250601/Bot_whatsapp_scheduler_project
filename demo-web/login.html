@@ -78,6 +78,7 @@
       <div class="auth-tab" id="tab-register" onclick="switchTab('register')">Registrazione</div>
     </div>
     <div class="auth-form" id="form-login">
+      <div class="success-message" id="account-deleted"></div>
       <div class="error-message" id="error-login"></div>
       <div class="form-group">
         <label>Email</label>
@@ -120,6 +121,11 @@
     </div>
   </div>
   <script>
+    if (new URLSearchParams(window.location.search).get("account") === "deleted") {
+      const notice = document.getElementById("account-deleted");
+      notice.textContent = "Account eliminato";
+      notice.classList.add("show");
+    }
     function switchTab(tab) {
       document.getElementById('tab-login').classList.toggle('active', tab === 'login');
       document.getElementById('tab-register').classList.toggle('active', tab === 'register');

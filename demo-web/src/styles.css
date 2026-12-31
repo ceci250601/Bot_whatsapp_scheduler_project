@@ -209,6 +209,10 @@ button { cursor: pointer; }
 .primary { background: var(--leaf); color: white; }
 .ghost { background: #e7efe9; color: var(--leaf-dark); }
 .danger { background: #f3d9d6; color: var(--danger); }
+#delete-account, #delete-account-form .danger {
+  background: #9b3a3a;
+  color: white;
+}
 
 .dashboard { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .dash-error { padding: 0 16px; }
@@ -600,6 +604,30 @@ button { cursor: pointer; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.settings-panel, .account-form {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+}
+.account-form label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.account-form input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.account-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 #logout-btn {
   background: #fffdf8;

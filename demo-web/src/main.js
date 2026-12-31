@@ -27,6 +27,7 @@ const TABS = [
   { id: "services", label: "Servizi" },
   { id: "hours", label: "Orari" },
   { id: "security", label: "Sicurezza" },
+  { id: "settings", label: "Impostazioni" },
 ];
 
 function romeToday() {
@@ -1028,6 +1029,10 @@ function renderDashboard() {
     renderSecurity(body);
     return;
   }
+  if (state.tab === "settings") {
+    renderSettings(body);
+    return;
+  }
   if (state.tab === "agenda") {
     renderAgenda(body);
     return;
@@ -1386,7 +1391,7 @@ function mount() {
           <p>Demo del bot WhatsApp per prenotare, spostare e annullare gli appuntamenti.</p>
         </div>
         <div class="topbar-actions">
-          <span class="user-info" id="user-info"></span>
+          <button class="user-info" id="user-info" type="button"></button>
           <button class="ghost" id="guide-btn" type="button">Guida</button>
           <div class="mode-pill" id="mode-pill">Caricamento…</div>
           <button class="ghost" id="logout-btn" type="button">Esci</button>
@@ -1598,6 +1603,9 @@ async function boot() {
   state.user = await askMissingName(state.user);
   mount();
   showUserName(state.user);
+  document.querySelector("#user-info")?.addEventListener("click", () => {
+    activateTab("settings");
+  });
   const logoutBtn = document.querySelector("#logout-btn");
   logoutBtn?.addEventListener("click", async () => {
     try {
@@ -1654,5 +1662,89 @@ boot();
 
 function renderSecurity(body) {
   body.innerHTML = securityPanelHtml(state.settings || {});
+}
+
+function renderSettings(body) {
+  const user = state.user || {};
+  body.innerHTML = `
+    <div class="settings-panel">
+      <section class="security-section">
+        <h3>Il tuo account</h3>
+        <form id="account-form" class="account-form">
+          <label>Nome
+            <input name="nome" maxlength="80" required minlength="2" value="${escapeHtml(user.nome || "")}" />
+          </label>
+          <label>Cognome
+            <input name="cognome" maxlength="80" required minlength="2" value="${escapeHtml(user.cognome || "")}" />
+          </label>
+          <label>Email
+            <input value="${escapeHtml(user.email || "")}" readonly />
+          </label>
+          <p class="error" id="account-error"></p>
+          <p class="notice" id="account-notice" hidden></p>
+          <button class="primary" type="submit">Salva nome</button>
+        </form>
+      </section>
+      <section class="security-section">
+        <h3>Elimina account</h3>
+        <p>L'eliminazione è definitiva. Il tuo accesso viene cancellato e non si può recuperare. Appuntamenti, clienti e messaggi dello studio restano.</p>
+        <button class="danger" id="delete-account" type="button">Elimina account</button>
+        <form id="delete-account-form" class="account-form" hidden>
+          <p>Per confermare, scrivi la password attuale.</p>
+          <label>Password
+            <input name="password" type="password" autocomplete="current-password" required />
+          </label>
+          <p class="error" id="delete-account-error"></p>
+          <div class="account-actions">
+            <button class="ghost" id="delete-account-cancel" type="button">Annulla</button>
+            <button class="danger" type="submit">Elimina definitivamente</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  `;
+  body.querySelector("#account-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const errorEl = body.querySelector("#account-error");
+    const noticeEl = body.querySelector("#account-notice");
+    errorEl.textContent = "";
+    noticeEl.hidden = true;
+    try {
+      state.user = await api.updateProfile({
+        nome: String(data.get("nome") || ""),
+        cognome: String(data.get("cognome") || ""),
+      });
+      showUserName(state.user);
+      noticeEl.hidden = false;
+      noticeEl.textContent = "Nome aggiornato.";
+    } catch (error) {
+      errorEl.textContent = error.message;
+    }
+  });
+  const deleteForm = body.querySelector("#delete-account-form");
+  body.querySelector("#delete-account").addEventListener("click", () => {
+    deleteForm.hidden = false;
+    deleteForm.querySelector("input")?.focus();
+  });
+  body.querySelector("#delete-account-cancel").addEventListener("click", () => {
+    deleteForm.hidden = true;
+    deleteForm.reset();
+    body.querySelector("#delete-account-error").textContent = "";
+  });
+  deleteForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const password = String(new FormData(deleteForm).get("password") || "");
+    const errorEl = body.querySelector("#delete-account-error");
+    errorEl.textContent = "";
+    try {
+      await api.deleteAccount(password);
+      clearSession();
+      location.replace("/login.html?account=deleted");
+    } catch (error) {
+      errorEl.textContent = error.message;
+    }
+  });
 }
 

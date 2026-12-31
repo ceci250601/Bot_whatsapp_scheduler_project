@@ -91,7 +91,7 @@ cp .env.example .env   # solo la prima volta, se `.env` non esiste ancora
 docker compose up -d
 ```
 
-Se le immagini non sono ancora state costruite, usa `docker compose up --build -d`. Per questi test lascia `WHATSAPP_MODE=demo` in `.env`. Poi apri [http://localhost:8080](http://localhost:8080). La prima volta compare la pagina di accesso: registrati con nome, cognome, email, password e telefono, poi entra. In alto devono comparire nome e cognome e il pulsante **Esci**. In alto a destra deve comparire anche **Modalità demo**.
+Se le immagini non sono ancora state costruite, usa `docker compose up --build -d`. Per questi test lascia `WHATSAPP_MODE=demo` in `.env`. Poi apri [http://localhost:8080](http://localhost:8080). La prima volta compare la pagina di accesso: registrati con nome, cognome, email, password e telefono, poi entra. In alto devono comparire nome e cognome e il pulsante **Esci**. Toccando il nome si apre la scheda **Impostazioni**, dove puoi correggere nome e cognome oppure eliminare l'account. L'eliminazione chiede la password, è definitiva e non cancella appuntamenti, clienti o messaggi. In alto a destra deve comparire anche **Modalità demo**.
 
 Gli account sono del personale dello studio: nome e cognome restano salvati sul server. Le password non vengono salvate in chiaro e non finiscono nei log. Se un account vecchio non ha ancora il nome, dopo l'accesso la pagina chiede di inserirlo.
 
@@ -630,10 +630,11 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `POST` | `/api/auth/login` | Accede e restituisce un token di sessione |
 | `GET` | `/api/auth/me` | Nome e cognome dell'utente collegato |
 | `PATCH` | `/api/auth/me` | Aggiorna nome e cognome |
+| `DELETE` | `/api/auth/me` | Elimina l'account collegato. Serve la password nel corpo; se è sbagliata risponde `403`. Cancella utente e sessioni, non gli appuntamenti |
 | `POST` | `/api/auth/logout` | Chiude la sessione |
 | `GET` | `/calendar/{token}.ics` | File calendario della cliente (token HMAC; `404` se non valido) |
 
-Le API della dashboard richiedono l'intestazione `Authorization: Bearer <token>`. Dopo **Esci** il token non vale più.
+Le API della dashboard richiedono l'intestazione `Authorization: Bearer <token>`. Dopo **Esci** il token non vale più. Le pagine `index.html` e `login.html` vengono servite con `Cache-Control: no-cache`, così un aggiornamento si vede senza svuotare la cache del browser. I file in `/assets/` restano in cache a lungo.
 
 ### Demo e agenda
 
@@ -694,7 +695,7 @@ cd demo-web
 npm test
 ```
 
-I test verificano il selettore orario a 24 ore, che ogni scheda della dashboard abbia una funzione di disegno presente, che ogni passo della Guida punti a un elemento davvero presente nella scheda indicata e che riaprendo la Guida si torni subito al primo passo.
+I test verificano il selettore orario a 24 ore, che ogni scheda della dashboard, compresa Impostazioni, abbia una funzione di disegno presente, che ogni passo della Guida punti a un elemento davvero presente nella scheda indicata e che riaprendo la Guida si torni subito al primo passo.
 
 All'avvio il backend rimuove chat e appuntamenti rimasti dai vecchi numeri fittizi della demo (`393331110001` e gli altri due preset). Gli altri appuntamenti non vengono toccati.
 

@@ -99,6 +99,13 @@ export function getTourSteps(userName = "") {
     text: "In questa scheda leggi, in parole semplici, come sono protetti i dati e se i promemoria sono accesi.",
   },
   {
+    id: "settings",
+    tab: "settings",
+    target: "#account-form",
+    title: "Impostazioni",
+    text: "Qui puoi aggiornare nome e cognome, oppure eliminare il tuo account.",
+  },
+  {
     id: "done",
     tab: "chat",
     target: "#guide-btn",

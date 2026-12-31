@@ -63,6 +63,7 @@ async function request(path, options = {}) {
 export const api = {
   me: () => request("/api/auth/me"),
   updateProfile: (payload) => request("/api/auth/me", { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteAccount: (password) => request("/api/auth/me", { method: "DELETE", body: JSON.stringify({ password }) }),
   logout: () => request("/api/auth/logout", { method: "POST" }),
   firstLoginDone: () => request("/api/auth/first-login-done", { method: "POST" }),
   settings: () => request("/api/settings"),
