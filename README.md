@@ -82,7 +82,7 @@ Il motore calcola gli slot in base a durata del trattamento, fasce di apertura, 
 
 La demo locale su [http://localhost:8080](http://localhost:8080) permette di provare **tutta la logica del bot a 0 €**: nessuna credenziale Twilio, nessun account Meta, testo libero e pulsanti/liste cliccabili. È il modo più rapido per verificare prenotazione, spostamento, annullamento, agenda e passaggio a operatrice.
 
-Le schede stanno in alto, a tutta larghezza: **Chat**, **Agenda studio**, **Slot liberi**, **Servizi**, **Orari**, **Conversazioni**. La scheda **Chat** mostra il simulatore WhatsApp a pagina intera, così la conversazione resta larga e facile da leggere.
+Le schede stanno in alto, a tutta larghezza: **Chat**, **Agenda studio**, **Slot liberi**, **Servizi**, **Orari**, **Sicurezza**. La scheda **Chat** mostra il simulatore WhatsApp a pagina intera, così la conversazione resta larga e facile da leggere.
 
 ### 1. Avvia i container e apri la demo
 
@@ -95,13 +95,17 @@ Se le immagini non sono ancora state costruite, usa `docker compose up --build -
 
 ### 2. Prova la chat come una cliente
 
+> **Nota**: La chat nella webapp è in **demo mode** — i messaggi vengono salvati solo nel database locale, non vengono inviati realmente via Twilio/WhatsApp. I promemoria automatici invece continuano a essere inviati via Twilio se `WHATSAPP_MODE=twilio_sandbox`.
+
+
+
 1. Apri la scheda **Chat**. Non ci sono più contatti fittizi predefiniti. Se in `.env` hai impostato `DEMO_CONTACT_NAME` e `DEMO_CONTACT_PHONE`, quel contatto compare nel menu a tendina. Altrimenti scrivi un numero (anche `+39`, con spazi o con `00`) e tocca **Apri chat**: la chat si apre per quel numero e il menu mostra nome e numero, se il nome è noto, altrimenti solo il numero.
 2. Scrivi `Ciao` e invia: il bot risponde con il menu.
 3. Tocca **Prenota appuntamento** e completa il flusso: servizio → giorno → orario → nome → conferma. Nel messaggio di conferma compare **Aggiungi al calendario** con un link cliccabile.
 4. Tocca **I miei appuntamenti** e controlla che la prenotazione appena creata sia elencata.
 5. Tocca **Sposta appuntamento**, scegli un nuovo giorno/orario e conferma.
 6. Tocca **Annulla appuntamento** e conferma la disdetta.
-7. Tocca **Parla con l'operatrice**: il bot smette di rispondere su quella chat. Dalla scheda **Conversazioni** puoi scrivere come operatrice e poi **Riprendi bot**.
+7. Tocca **Parla con l operatrice**: il bot smette di rispondere su quella chat.
 8. Per i promemoria: prenota un appuntamento per **domani** (dalla chat oppure da **Agenda studio** → **Nuovo appuntamento**). Con `REMINDERS_ENABLED=true` il messaggio parte da solo circa `REMINDER_HOURS_BEFORE` ore prima. Per inviarlo subito a un solo appuntamento, apri **Agenda studio**, tocca il giorno e usa **Invia promemoria** sulla scheda: parte anche se un promemoria è già stato inviato o se manca ancora tempo alla finestra automatica. Il pulsante globale **Invia promemoria** in alto manda invece solo quelli già in scadenza e, nella demo, anche quelli di domani. Sotto ogni appuntamento compare lo storico degli invii.
 
 ### 3. Controlla Agenda e slot liberi
