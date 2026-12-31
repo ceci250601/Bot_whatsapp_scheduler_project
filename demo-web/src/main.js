@@ -25,7 +25,6 @@ const TABS = [
   { id: "slots", label: "Slot liberi" },
   { id: "services", label: "Servizi" },
   { id: "hours", label: "Orari" },
-  { id: "chats", label: "Conversazioni" },
   { id: "security", label: "Sicurezza" },
 ];
 
@@ -1380,9 +1379,11 @@ function mount() {
               <span>Simulatore chat WhatsApp · nessun account Meta richiesto</span>
             </div>
             <div class="sim-controls sim-controls-phone">
+              <select id="client-select" style="margin-right:8px"></select>
               <input id="phone-input" value="${state.phone}" placeholder="Numero cliente" />
               <button class="ghost" id="open-chat" type="button">Apri chat</button>
               <button class="ghost" id="start-menu" type="button">Menu</button>
+              <button class="ghost" id="clear-chat" type="button" style="color:#e74c3c">🗑️ Svuota chat</button>
             </div>
             <div class="sim-controls" id="preset-row" hidden>
               <select id="preset-phone"></select>
