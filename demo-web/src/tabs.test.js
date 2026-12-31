@@ -13,13 +13,12 @@ function tabIds() {
 
 test("every dashboard tab has a renderer that exists", () => {
   const ids = tabIds();
-  assert.deepEqual(ids, ["chat", "agenda", "slots", "services", "hours", "chats", "security"]);
+  assert.deepEqual(ids, ["chat", "agenda", "slots", "services", "hours", "security"]);
   assert.match(mainSource, /function renderDashboard\(/);
   for (const id of ids) {
-    if (id === "chat" || id === "chats") continue;
+    if (id === "chat") continue;
     assert.match(mainSource, new RegExp(`state\\.tab === "${id}"`));
   }
-  assert.match(mainSource, /conversation-list/);
   assert.match(mainSource, /renderSecurity\(body\)/);
   assert.match(mainSource, /function renderSecurity\(body\)/);
   assert.match(mainSource, /function renderAgenda\(/);
