@@ -29,3 +29,17 @@ def verify_twilio_signature(
     digest = hmac.new(auth_token.encode("utf-8"), payload.encode("utf-8"), hashlib.sha1).digest()
     expected = base64.b64encode(digest).decode("ascii")
     return hmac.compare_digest(expected, header_value.strip())
+
+
+import bcrypt
+
+
+def hash_password(password: str) -> str:
+    '''Hash una password con bcrypt.'''
+    salt = bcrypt.gensalt()
+    return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+
+
+def verify_password(password: str, hashed: str) -> bool:
+    '''Verifica una password contro il suo hash.'''
+    return bcrypt.checkpw(password.encode('utf-8'), hashed.encode('utf-8'))

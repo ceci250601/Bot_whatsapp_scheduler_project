@@ -1574,7 +1574,9 @@ async function boot() {
   }
   if (state.phone) await loadAll();
   else renderChat();
-  if (!tourDismissed()) await tourController?.startTour();
+  const user = JSON.parse(localStorage.getItem('user') || '{}');
+const firstLogin = localStorage.getItem('first_login') === 'true' || user.first_login === true;
+if (firstLogin || !tourDismissed()) await tourController?.startTour();
 }
 
 boot();

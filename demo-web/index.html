@@ -12,6 +12,11 @@
     />
   </head>
   <body>
+  <script>
+    if (!localStorage.getItem('user')) {
+      window.location.href = '/login.html';
+    }
+    </script>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

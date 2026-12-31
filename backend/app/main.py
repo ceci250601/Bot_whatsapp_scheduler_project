@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import OperationalError
 
 from app.api.calendar import router as calendar_router
+from app.api.auth import router as auth_router
 from app.api.studio import router as studio_router
 from app.api.twilio import router as twilio_router
 from app.api.webhook import router as webhook_router
@@ -34,6 +35,7 @@ app.include_router(webhook_router)
 app.include_router(twilio_router)
 app.include_router(studio_router)
 app.include_router(calendar_router)
+app.include_router(auth_router)
 
 
 def init_db(retries: int = 20) -> None:
