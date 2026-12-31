@@ -3,15 +3,15 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-scheduler}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-scheduler}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
       POSTGRES_DB: ${POSTGRES_DB:-scheduler}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-scheduler} -d ${POSTGRES_DB:-scheduler}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB:-scheduler}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -23,26 +23,26 @@ services:
     restart: unless-stopped
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-scheduler}:${POSTGRES_PASSWORD:-scheduler}@db:5432/${POSTGRES_DB:-scheduler}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-scheduler}
       STUDIO_NAME: ${STUDIO_NAME:-Studio di Riflessologia}
       TIMEZONE: ${TIMEZONE:-Europe/Rome}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173}
       WHATSAPP_MODE: ${WHATSAPP_MODE:-demo}
-      META_VERIFY_TOKEN: ${META_VERIFY_TOKEN:-riflessologia-verify-token}
+      META_VERIFY_TOKEN: ${META_VERIFY_TOKEN:?META_VERIFY_TOKEN required}
       META_ACCESS_TOKEN: ${META_ACCESS_TOKEN:-}
       META_PHONE_NUMBER_ID: ${META_PHONE_NUMBER_ID:-}
       META_APP_SECRET: ${META_APP_SECRET:-}
       GRAPH_API_VERSION: ${GRAPH_API_VERSION:-v22.0}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
       TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
-      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM:-whatsapp:+14155238886}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM:-}
       TWILIO_WEBHOOK_URL: ${TWILIO_WEBHOOK_URL:-}
       TWILIO_REMINDER_CONTENT_SID: ${TWILIO_REMINDER_CONTENT_SID:-}
       TWILIO_REMINDER_CONTENT_VARIABLES: ${TWILIO_REMINDER_CONTENT_VARIABLES:-}
       PRIVACY_MINIMAL_DB: ${PRIVACY_MINIMAL_DB:-true}
-      PRIVACY_HASH_PEPPER: ${PRIVACY_HASH_PEPPER:-cambia-questo-pepper-in-produzione}
+      PRIVACY_HASH_PEPPER: ${PRIVACY_HASH_PEPPER:?PRIVACY_HASH_PEPPER required}
       GOOGLE_CALENDAR_ENABLED: ${GOOGLE_CALENDAR_ENABLED:-false}
       GOOGLE_CALENDAR_ID: ${GOOGLE_CALENDAR_ID:-}
       GOOGLE_SERVICE_ACCOUNT_FILE: ${GOOGLE_SERVICE_ACCOUNT_FILE:-/run/secrets/google-service-account.json}
@@ -63,6 +63,7 @@ services:
       WHATSAPP_REMINDER_TEMPLATE_LANG: ${WHATSAPP_REMINDER_TEMPLATE_LANG:-it}
       DEMO_CONTACT_NAME: ${DEMO_CONTACT_NAME:-}
       DEMO_CONTACT_PHONE: ${DEMO_CONTACT_PHONE:-}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-4}
     ports:
       - "${BACKEND_PORT:-8001}:8000"
     volumes:
@@ -88,5 +89,19 @@ services:
       backend:
         condition: service_healthy
 
+  backup:
+    image: postgres:16-alpine
+    restart: "no"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: ${POSTGRES_DB:-scheduler}
+    volumes:
+      - ./backups:/backups
+      - postgres_data:/var/lib/postgresql/data:ro
+    profiles:
+      - backup
+    command: |
+      sh -c "        pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -h db > /backups/backup_$(date +%Y%m%d_%H%M%S).sql &&         echo 'Backup completato' &&         find /backups -name 'backup_*.sql' -mtime +7 -delete"
 volumes:
   postgres_data:
