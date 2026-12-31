@@ -191,6 +191,7 @@ class SettingsOut(BaseModel):
     reminder_hours_before: int = 20
     demo_contact_name: str = ""
     demo_contact_phone: str = ""
+    insecure_defaults: bool = False
 
 
 class DemoContactOut(BaseModel):

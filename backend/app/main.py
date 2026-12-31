@@ -15,6 +15,7 @@ from app.models import *  # noqa: F401,F403
 from app.reminder_scheduler import start_reminder_scheduler, stop_reminder_scheduler
 from app.schema_migrate import ensure_schema
 from app.demo_contacts import purge_seeded_demo_contacts
+from app.insecure_defaults import insecure_default_warnings
 from app.seed import seed_if_empty
 
 logging.basicConfig(level=logging.INFO)
@@ -55,28 +56,9 @@ def init_db(retries: int = 20) -> None:
     raise RuntimeError("Impossibile inizializzare il database") from last_error
 
 
-INSECURE_DEFAULTS = {
-    "PRIVACY_HASH_PEPPER": {
-        "cambia-questo-pepper-in-produzione",
-        "CHANGE_ME_GENERATE_SECURE_RANDOM_VALUE",
-    },
-    "META_VERIFY_TOKEN": {
-        "riflessologia-verify-token",
-        "CHANGE_ME_IN_PRODUCTION",
-    },
-}
-
-
 def warn_insecure_defaults() -> list[str]:
     """Avvisa se restano i valori di sviluppo. Non blocca l'avvio locale."""
-    settings = get_settings()
-    warnings: list[str] = []
-    if settings.privacy_hash_pepper in INSECURE_DEFAULTS["PRIVACY_HASH_PEPPER"]:
-        warnings.append("PRIVACY_HASH_PEPPER usa ancora il valore di sviluppo")
-    if settings.meta_verify_token in INSECURE_DEFAULTS["META_VERIFY_TOKEN"]:
-        warnings.append("META_VERIFY_TOKEN usa ancora il valore di sviluppo")
-    if "scheduler:scheduler@" in (settings.database_url or "") or settings.database_url.endswith("://scheduler:scheduler@db:5432/scheduler"):
-        warnings.append("POSTGRES_PASSWORD usa ancora il valore di sviluppo")
+    warnings = insecure_default_warnings()
     for message in warnings:
         logger.warning("Configurazione non sicura per la produzione: %s. Cambiala nel file .env.", message)
     return warnings

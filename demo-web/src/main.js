@@ -1,6 +1,7 @@
 import "./styles.css";
 import { api } from "./api.js";
 import { bindTime24, isTime24, normalizeTime24, readTime24, time24FieldHtml } from "./time24.js";
+import { securityPanelHtml } from "./security.js";
 
 const WEEKDAYS = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
 const WEEKDAYS_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -1478,4 +1479,8 @@ async function boot() {
 }
 
 boot();
+
+function renderSecurity(body) {
+  body.innerHTML = securityPanelHtml(state.settings || {});
+}
 

@@ -544,8 +544,15 @@ button { cursor: pointer; }
   border-radius: 16px;
   padding: 14px 16px;
 }
+.security-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
 .security-section h3 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 1rem;
   color: var(--leaf-dark);
 }

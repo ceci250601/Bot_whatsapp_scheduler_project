@@ -681,7 +681,7 @@ cd demo-web
 npm test
 ```
 
-Il test verifica che il selettore orario usi solo il formato 24 ore.
+I test verificano il selettore orario a 24 ore e che ogni scheda della dashboard, compresa Sicurezza, abbia una funzione di disegno presente.
 
 All'avvio il backend rimuove chat e appuntamenti rimasti dai vecchi numeri fittizi della demo (`393331110001` e gli altri due preset). Gli altri appuntamenti non vengono toccati.
 
@@ -707,7 +707,7 @@ La demo di sviluppo è su [http://localhost:5173](http://localhost:5173) e inolt
 
 ## Sicurezza, backup e CI
 
-La scheda **Sicurezza** della dashboard riassume privacy, variabili da cambiare in produzione e backup.
+La scheda **Sicurezza** della dashboard è scritta per chi usa lo studio, anche dal telefono: dice in parole semplici se i dati delle clienti sono protetti, se i promemoria sono accesi, quale collegamento WhatsApp è attivo, se le password di prova vanno ancora cambiate e che il backup lo fa chi gestisce il server. I comandi tecnici restano in questa guida.
 
 Il backend Docker gira con **un solo processo** Uvicorn. I timer dei promemoria stanno in memoria: più worker manderebbero lo stesso WhatsApp più volte. Non usare gunicorn con più worker.
 

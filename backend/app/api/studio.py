@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.config import get_settings
 from app.database import get_db
 from app.demo_contacts import normalize_demo_phone, resolve_demo_contact
+from app.insecure_defaults import insecure_defaults_active
 from app.inbound import process_incoming, send_operator_message, set_handover
 from app.models import Appointment, Conversation, Message, ReminderLog, Service, WorkingHour
 from app.calendar import CalendarError
@@ -167,6 +168,7 @@ def read_settings() -> SettingsOut:
         reminder_hours_before=settings.reminder_hours_before,
         demo_contact_name=settings.demo_contact_name,
         demo_contact_phone=normalize_demo_phone(settings.demo_contact_phone),
+        insecure_defaults=insecure_defaults_active(),
     )
 
 

@@ -30,3 +30,14 @@ def test_startup_warns_on_development_secrets(monkeypatch, caplog):
     assert any("POSTGRES_PASSWORD" in item for item in warnings)
     assert "Configurazione non sicura" in caplog.text
     get_settings.cache_clear()
+
+
+def test_settings_expose_insecure_defaults_flag_without_secrets(client, monkeypatch):
+    monkeypatch.setenv("PRIVACY_HASH_PEPPER", "cambia-questo-pepper-in-produzione")
+    get_settings.cache_clear()
+    body = client.get("/api/settings").json()
+    assert body["insecure_defaults"] is True
+    dumped = str(body).lower()
+    assert "cambia-questo" not in dumped
+    assert "pepper" not in dumped
+    get_settings.cache_clear()
