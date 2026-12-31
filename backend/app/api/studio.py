@@ -653,7 +653,7 @@ def demo_session(phone: str, db: Session = Depends(get_db)) -> DemoSessionOut:
 @router.post("/demo/operator/{phone}", response_model=MessageOut)
 def demo_operator(phone: str, payload: OperatorMessageIn, db: Session = Depends(get_db)) -> Message:
     try:
-        return send_operator_message(db, phone, payload.text)
+        return send_operator_message(db, phone, payload.text, deliver=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

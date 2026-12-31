@@ -1253,9 +1253,14 @@ function renderDashboard() {
 function renderHandoverUi() {
   const banner = document.querySelector("#handover-banner");
   const operatorBox = document.querySelector("#operator-box");
+  const handoverBtn = document.querySelector("#handover-toggle");
   if (!banner || !operatorBox) return;
   banner.hidden = !state.handover;
   operatorBox.hidden = !state.handover;
+  if (handoverBtn) {
+    handoverBtn.textContent = state.handover ? "🤖 Riprendi bot" : "👤 Passa a operatrice";
+    handoverBtn.style.color = state.handover ? "#27ae60" : "#f39c12";
+  }
   const chat = document.querySelector("#chat");
   if (chat) chat.scrollTop = chat.scrollHeight;
 }
@@ -1393,6 +1398,7 @@ function mount() {
               <button class="ghost" id="open-chat" type="button">Apri chat</button>
               <button class="ghost" id="start-menu" type="button">Menu</button>
               <button class="ghost" id="clear-chat" type="button" style="color:#e74c3c">🗑️ Svuota chat</button>
+              <button class="ghost" id="handover-toggle" type="button"></button>
             </div>
             <div class="sim-controls" id="preset-row" hidden>
               <select id="preset-phone"></select>
@@ -1425,6 +1431,23 @@ function mount() {
   if (clientSelect) {
     clientSelect.addEventListener("change", async (event) => {
       if (event.target.value) await openChatForPhone(event.target.value);
+    });
+  }
+  const handoverToggle = root.querySelector("#handover-toggle");
+  if (handoverToggle) {
+    handoverToggle.addEventListener("click", async () => {
+      if (!state.phone) {
+        state.error = "Apri prima una chat con un cliente.";
+        showError();
+        return;
+      }
+      try {
+        await api.handover(state.phone, !state.handover);
+        await loadAll();
+      } catch (error) {
+        state.error = error.message;
+        showError();
+      }
     });
   }
   const clearChatBtn = root.querySelector("#clear-chat");
