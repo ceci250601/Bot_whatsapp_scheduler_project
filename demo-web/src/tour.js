@@ -228,9 +228,17 @@ export function mountTour({ root, getTab, activateTab }) {
     stepIndex = index;
     const step = currentStep();
     if (!step) return;
+    // Nascondi tooltip durante il cambio tab per evitare flash
+    const tabChanged = step.tab && getTab() !== step.tab;
+    if (tabChanged) {
+      tourRoot.hidden = true;
+      hole.hidden = true;
+    }
     clearHighlight();
-    if (step.tab && getTab() !== step.tab) {
+    if (tabChanged) {
       await activateTab(step.tab);
+      // Piccola pausa per assurance che il DOM sia aggiornato
+      await wait(50);
     }
     if (token !== placeToken || !open) return;
     const target = await waitForTarget(step.target);
@@ -261,6 +269,10 @@ export function mountTour({ root, getTab, activateTab }) {
   async function startTour() {
     open = true;
     saveTourStep(0);
+    // Nascondi subito il tooltip per evitare flash della scheda precedente
+    tourRoot.hidden = true;
+    hole.hidden = true;
+    clearHighlight();
     await showStep(0);
   }
 
