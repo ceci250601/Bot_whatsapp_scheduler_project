@@ -240,8 +240,17 @@ function upsertContact(contact) {
 function renderContactSelect() {
   const select = document.querySelector("#preset-phone");
   const row = document.querySelector("#preset-row");
-  if (!select || !row) return;
+  const clientSelect = document.querySelector("#client-select");
   const contacts = state.contacts.filter((item) => item.phone);
+  
+  if (clientSelect) {
+    clientSelect.innerHTML = contacts.length
+      ? contacts.map((item) => `<option value="${escapeHtml(item.phone)}" ${item.phone === state.phone ? "selected" : ""}>${escapeHtml(contactLabel(item))}</option>`).join("")
+      : `<option value="">Nessun cliente</option>`;
+    if (state.phone) clientSelect.value = state.phone;
+  }
+  
+  if (!select || !row) return;
   if (!contacts.length) {
     row.hidden = true;
     select.innerHTML = "";
@@ -1412,6 +1421,33 @@ function mount() {
   root.querySelector("#preset-phone").addEventListener("change", async (event) => {
     await openChatForPhone(event.target.value);
   });
+  const clientSelect = root.querySelector("#client-select");
+  if (clientSelect) {
+    clientSelect.addEventListener("change", async (event) => {
+      if (event.target.value) await openChatForPhone(event.target.value);
+    });
+  }
+  const clearChatBtn = root.querySelector("#clear-chat");
+  if (clearChatBtn) {
+    clearChatBtn.addEventListener("click", async () => {
+      if (!state.phone) {
+        state.error = "Apri prima una chat con un cliente.";
+        showError();
+        return;
+      }
+      if (confirm("Sicuro di voler svuotare la chat? I messaggi verranno eliminati definitivamente.")) {
+        try {
+          await api.clearMessages(state.phone);
+          state.messages = [];
+          renderChat();
+          showError();
+        } catch (error) {
+          state.error = error.message;
+          showError();
+        }
+      }
+    });
+  }
   root.querySelector("#open-chat").addEventListener("click", async () => {
     await openChatForPhone(root.querySelector("#phone-input").value);
   });

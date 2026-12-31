@@ -564,6 +564,16 @@ def conversation_messages(phone: str, db: Session = Depends(get_db)) -> list[Mes
     return rows
 
 
+@router.delete("/conversations/{phone}/messages", status_code=204)
+def clear_conversation_messages(phone: str, db: Session = Depends(get_db)) -> None:
+    try:
+        key = resolve_storage_key(phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    db.query(Message).filter(Message.phone == key).delete()
+    db.commit()
+
+
 @router.post("/conversations/{phone}/handover", response_model=ConversationOut)
 def toggle_handover(phone: str, payload: HandoverIn, db: Session = Depends(get_db)) -> ConversationOut:
     try:

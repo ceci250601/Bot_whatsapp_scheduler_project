@@ -20,11 +20,12 @@ async function request(path, options = {}) {
   });
   if (!response.ok) {
     let detail = "Errore di rete";
+    const text = await response.text();
     try {
-      const body = await response.json();
+      const body = JSON.parse(text);
       detail = formatDetail(body.detail || body);
     } catch {
-      detail = await response.text();
+      detail = text || "Errore di rete";
     }
     throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
@@ -78,6 +79,7 @@ export const api = {
   session: (phone) => request(`/api/demo/session/${phone}`),
   messages: (phone) => request(`/api/conversations/${phone}/messages`),
   inbound: (payload) => request("/api/demo/inbound", { method: "POST", body: JSON.stringify(payload) }),
+  clearMessages: (phone) => request(`/api/conversations/${encodeURIComponent(phone)}/messages`, { method: "DELETE" }),
   operator: (phone, text) =>
     request(`/api/demo/operator/${phone}`, { method: "POST", body: JSON.stringify({ text }) }),
   handover: (phone, active) =>
