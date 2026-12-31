@@ -276,9 +276,5 @@ def set_handover(db: Session, phone: str, active: bool) -> Conversation:
             payload=reply.as_demo_dict(),
             conversation=conversation,
         )
-        real_phone = session_for(key).phone
-        if real_phone:
-            get_transport().send(real_phone, reply)
-        elif not privacy_enabled():
-            get_transport().send(conversation.phone, reply)
+        # Non inviare via Twilio: solo salva nel DB (demo mode)
     return conversation
