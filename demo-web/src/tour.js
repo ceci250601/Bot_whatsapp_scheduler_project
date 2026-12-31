@@ -226,7 +226,6 @@ export function mountTour({ root, getTab, activateTab }) {
   async function showStep(index) {
     const token = ++placeToken;
     stepIndex = index;
-    saveTourStep(index);
     const step = currentStep();
     if (!step) return;
     clearHighlight();
@@ -250,22 +249,19 @@ export function mountTour({ root, getTab, activateTab }) {
     place();
   }
 
-  function closeTour({ remember = true, completed = false } = {}) {
+  function closeTour({ remember = true } = {}) {
     open = false;
     placeToken += 1;
     clearHighlight();
     tourRoot.hidden = true;
     hole.hidden = true;
-    if (completed) {
-      saveTourStep(0);
-    }
     if (remember) rememberTourDismissed();
   }
 
   async function startTour() {
     open = true;
-    const savedStep = getSavedTourStep();
-    await showStep(savedStep);
+    saveTourStep(0);
+    await showStep(0);
   }
 
   guideBtn?.addEventListener("click", () => {
@@ -278,7 +274,7 @@ export function mountTour({ root, getTab, activateTab }) {
   });
   nextBtn?.addEventListener("click", () => {
     if (stepIndex >= TOUR_STEPS.length - 1) {
-      closeTour({ completed: true });
+      closeTour();
       return;
     }
     showStep(stepIndex + 1);
