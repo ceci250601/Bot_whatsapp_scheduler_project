@@ -228,17 +228,21 @@ export function mountTour({ root, getTab, activateTab }) {
     stepIndex = index;
     const step = currentStep();
     if (!step) return;
-    // Nascondi tooltip durante il cambio tab per evitare flash
-    const tabChanged = step.tab && getTab() !== step.tab;
-    if (tabChanged) {
-      tourRoot.hidden = true;
-      hole.hidden = true;
-    }
+    // Nascondi SEMPRE il tooltip all'inizio per evitare flash
+    tourRoot.hidden = true;
+    hole.hidden = true;
     clearHighlight();
-    if (tabChanged) {
+    // Se serve cambiare tab, aspetta che sia davvero attivo
+    if (step.tab && getTab() !== step.tab) {
       await activateTab(step.tab);
-      // Piccola pausa per assurance che il DOM sia aggiornato
-      await wait(50);
+      // Aspetta che il tab siaจริง attivo nel DOM
+      let attempts = 0;
+      while (getTab() !== step.tab && attempts < 50) {
+        await wait(20);
+        attempts++;
+      }
+      // Pause extra per assurance rendering
+      await wait(100);
     }
     if (token !== placeToken || !open) return;
     const target = await waitForTarget(step.target);
@@ -248,10 +252,13 @@ export function mountTour({ root, getTab, activateTab }) {
     counterEl.textContent = `${stepIndex + 1} / ${TOUR_STEPS.length}`;
     prevBtn.disabled = stepIndex === 0;
     nextBtn.textContent = stepIndex === TOUR_STEPS.length - 1 ? "Fine" : "Avanti";
+    // Piccola pausa prima di mostrare per assurance che tutto sia renderizzato
+    await wait(50);
+    if (token !== placeToken || !open) return;
     tourRoot.hidden = false;
     if (target) {
       target.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
-      await wait(180);
+      await wait(200);
     }
     if (token !== placeToken || !open) return;
     place();
