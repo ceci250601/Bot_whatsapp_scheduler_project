@@ -137,8 +137,8 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    nome: Mapped[str] = mapped_column(String(100), nullable=False)
-    cognome: Mapped[str] = mapped_column(String(100), nullable=False)
+    nome: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    cognome: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     phone: Mapped[str] = mapped_column(String(80), default="", nullable=False)

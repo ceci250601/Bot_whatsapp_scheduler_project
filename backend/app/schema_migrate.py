@@ -15,6 +15,15 @@ def _columns(engine: Engine, table: str) -> set[str]:
 def ensure_schema(engine: Engine) -> None:
     """Aggiunge colonne privacy/calendar e allarga le chiavi telefono sui DB già creati."""
     statements: list[str] = []
+
+    # Migration per tabella users: aggiungi nome/cognome se mancanti
+    user_cols = _columns(engine, "users")
+    if user_cols:
+        if "nome" not in user_cols:
+            statements.append("ALTER TABLE users ADD COLUMN nome VARCHAR(100) DEFAULT ''")
+        if "cognome" not in user_cols:
+            statements.append("ALTER TABLE users ADD COLUMN cognome VARCHAR(100) DEFAULT ''")
+
     appointment_cols = _columns(engine, "appointments")
     if appointment_cols:
         if "phone_hash" not in appointment_cols:
