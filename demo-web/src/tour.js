@@ -1,11 +1,13 @@
 export const TOUR_STORAGE_KEY = "studio-riflessologia-tour-dismissed";
 
-export const TOUR_STEPS = [
+export function getTourSteps(userName = "") {
+  const welcomeTitle = userName ? `Benvenuta, ${userName}!` : "Benvenuta";
+  return [
   {
     id: "welcome",
     tab: "chat",
     target: "#guide-btn",
-    title: "Benvenuta",
+    title: welcomeTitle,
     text: "Questa guida ti mostra, un passo alla volta, dove si trovano le cose principali dello studio. Puoi andare avanti, tornare indietro o saltarla.",
   },
   {
@@ -100,6 +102,7 @@ export const TOUR_STEPS = [
     text: "Hai visto le parti principali. Se ti serve di nuovo, premi Guida in alto.",
   },
 ];
+}
 
 export function tourDismissed(storage = globalThis.localStorage) {
   try {

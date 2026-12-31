@@ -93,6 +93,14 @@
       <div class="error-message" id="error-register"></div>
       <div class="success-message" id="success-register"></div>
       <div class="form-group">
+        <label>Nome</label>
+        <input type="text" id="register-nome" placeholder="Mario" required>
+      </div>
+      <div class="form-group">
+        <label>Cognome</label>
+        <input type="text" id="register-cognome" placeholder="Rossi" required>
+      </div>
+      <div class="form-group">
         <label>Email</label>
         <input type="email" id="register-email" placeholder="tua@email.com" required>
       </div>
@@ -145,6 +153,8 @@
     }
     async function doRegister() {
       clearMessages();
+      const nome = document.getElementById('register-nome').value;
+      const cognome = document.getElementById('register-cognome').value;
       const email = document.getElementById('register-email').value;
       const password = document.getElementById('register-password').value;
       const phone = document.getElementById('register-phone').value;
@@ -153,7 +163,7 @@
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password, phone, is_meta_number: isMeta })
+          body: JSON.stringify({ nome, cognome, email, password, phone, is_meta_number: isMeta })
         });
         const data = await res.json();
         if (!res.ok) { showError('error-register', data.detail || 'Errore registrazione'); return; }

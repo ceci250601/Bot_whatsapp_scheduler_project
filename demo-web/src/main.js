@@ -2,7 +2,7 @@ import "./styles.css";
 import { api } from "./api.js";
 import { bindTime24, isTime24, normalizeTime24, readTime24, time24FieldHtml } from "./time24.js";
 import { securityPanelHtml } from "./security.js";
-import { mountTour, tourDismissed } from "./tour.js";
+import { mountTour, tourDismissed, getTourSteps } from "./tour.js";
 
 const WEEKDAYS = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
 const WEEKDAYS_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -1385,8 +1385,10 @@ function mount() {
           <p>Demo del bot WhatsApp per prenotare, spostare e annullare gli appuntamenti.</p>
         </div>
         <div class="topbar-actions">
+          <span class="user-info" id="user-info"></span>
           <button class="ghost" id="guide-btn" type="button">Guida</button>
           <div class="mode-pill" id="mode-pill">Caricamento…</div>
+          <button class="ghost" id="logout-btn" type="button" style="background:#c00;color:white;">Logout</button>
         </div>
       </header>
       <nav class="tabs" aria-label="Sezioni della demo">
@@ -1526,10 +1528,12 @@ function mount() {
     });
   });
 
+  const user = JSON.parse(localStorage.getItem("user") || "{}");
   tourController = mountTour({
     root,
     getTab: () => state.tab,
     activateTab,
+    userName: user.nome || "",
   });
 }
 
@@ -1576,6 +1580,24 @@ async function boot() {
   else renderChat();
   const user = JSON.parse(localStorage.getItem('user') || '{}');
 const firstLogin = localStorage.getItem('first_login') === 'true' || user.first_login === true;
+
+// Popola info utente nel header
+const userInfoEl = document.getElementById('user-info');
+if (userInfoEl && user.nome) {
+  userInfoEl.textContent = user.nome + ' ' + (user.cognome || '');
+  userInfoEl.style.cssText = 'color:#1a4d2e;font-weight:600;margin-right:10px;';
+}
+
+// Logout handler
+const logoutBtn = document.getElementById('logout-btn');
+if (logoutBtn) {
+  logoutBtn.addEventListener('click', () => {
+    localStorage.removeItem('user');
+    localStorage.removeItem('first_login');
+    window.location.href = '/login.html';
+  });
+}
+
 if (firstLogin || !tourDismissed()) await tourController?.startTour();
 }
 

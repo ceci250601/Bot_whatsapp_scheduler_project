@@ -20,6 +20,8 @@ def get_db():
 
 
 class RegisterRequest(BaseModel):
+    nome: str
+    cognome: str
     email: str
     password: str
     phone: str
@@ -41,6 +43,8 @@ def register(data: RegisterRequest, db: Session = Depends(get_db)):
         os.environ["META_PHONE_NUMBER_ID"] = data.phone
 
     user = User(
+        nome=data.nome,
+        cognome=data.cognome,
         email=data.email,
         password_hash=hash_password(data.password),
         phone=data.phone,
@@ -53,6 +57,8 @@ def register(data: RegisterRequest, db: Session = Depends(get_db)):
 
     return {
         "id": user.id,
+        "nome": user.nome,
+        "cognome": user.cognome,
         "email": user.email,
         "phone": user.phone,
         "first_login": user.first_login,
@@ -68,6 +74,8 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
 
     return {
         "id": user.id,
+        "nome": user.nome,
+        "cognome": user.cognome,
         "email": user.email,
         "phone": user.phone,
         "first_login": user.first_login,
