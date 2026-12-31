@@ -11,7 +11,7 @@ Sono disponibili tre modalità:
 Il repository include:
 
 - un **backend** FastAPI con webhook Meta, webhook Twilio, motore di disponibilità e flusso conversazionale in italiano (`Europe/Rome`);
-- una **demo web** a schede a tutta larghezza: chat a pagina intera, agenda mensile con creazione, modifica ed eliminazione appuntamento, slot, servizi, orari, conversazioni e sicurezza. Gli orari in dashboard sono sempre in formato 24 ore (`HH:MM`);
+- una **demo web** a schede a tutta larghezza: chat a pagina intera, agenda mensile con creazione, modifica ed eliminazione appuntamento, slot, servizi, orari e sicurezza. Gli orari in dashboard sono sempre in formato 24 ore (`HH:MM`). Il pulsante **Guida** apre un tour in italiano: evidenzia il punto giusto, cambia scheda da solo e si può saltare. Se lo chiudi, non riparte da solo al prossimo accesso;
 - **PostgreSQL** e avvio completo con Docker Compose.
 
 ## Come si inserisce nel setup multi-utente Meta
@@ -685,7 +685,7 @@ cd demo-web
 npm test
 ```
 
-I test verificano il selettore orario a 24 ore e che ogni scheda della dashboard, compresa Sicurezza, abbia una funzione di disegno presente.
+I test verificano il selettore orario a 24 ore, che ogni scheda della dashboard abbia una funzione di disegno presente e che ogni passo della Guida punti a un elemento davvero presente nella scheda indicata.
 
 All'avvio il backend rimuove chat e appuntamenti rimasti dai vecchi numeri fittizi della demo (`393331110001` e gli altri due preset). Gli altri appuntamenti non vengono toccati.
 
@@ -708,6 +708,8 @@ npm run dev
 ```
 
 La demo di sviluppo è su [http://localhost:5173](http://localhost:5173) e inoltra le API al backend sulla porta 8000.
+
+Nella demo, **Guida** riapre il tour anche dopo averlo saltato. Esc, Salta o la × lo chiudono. Il tour ricorda la chiusura nel browser, così non riparte a ogni ricarica.
 
 ## Sicurezza, backup e CI
 

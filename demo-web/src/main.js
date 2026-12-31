@@ -2,6 +2,7 @@ import "./styles.css";
 import { api } from "./api.js";
 import { bindTime24, isTime24, normalizeTime24, readTime24, time24FieldHtml } from "./time24.js";
 import { securityPanelHtml } from "./security.js";
+import { mountTour, tourDismissed } from "./tour.js";
 
 const WEEKDAYS = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
 const WEEKDAYS_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -42,6 +43,7 @@ function monthKey(day) {
 }
 
 const today = romeToday();
+let tourController = null;
 
 const state = {
   settings: null,
@@ -1382,8 +1384,8 @@ function mount() {
           <h1>Studio di Riflessologia</h1>
           <p>Demo del bot WhatsApp per prenotare, spostare e annullare gli appuntamenti.</p>
         </div>
-        <div style="display:flex; gap:8px; align-items:center">
-          <button class="ghost" id="guide-btn" type="button" style="background:#3498db; color:white">❓ Guida</button>
+        <div class="topbar-actions">
+          <button class="ghost" id="guide-btn" type="button">Guida</button>
           <div class="mode-pill" id="mode-pill">Caricamento…</div>
         </div>
       </header>
@@ -1428,14 +1430,24 @@ function mount() {
         </section>
       </main>
     </div>
-    <div id="tour-tooltip" hidden style="position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#2c3e50; color:white; padding:20px; border-radius:12px; max-width:400px; z-index:10000; box-shadow:0 4px 20px rgba(0,0,0,0.4)">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px">
-        <strong id="tour-title" style="font-size:16px"></strong>
-        <button id="tour-close" type="button" style="background:none; border:none; color:white; font-size:24px; cursor:pointer">×</button>
+    <div id="tour-root" hidden>
+      <div class="tour-shade" id="tour-shade"></div>
+      <div class="tour-hole" id="tour-hole" hidden></div>
+      <div id="tour-tooltip" class="tour-tooltip" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+        <div class="tour-tooltip-head">
+          <strong id="tour-title"></strong>
+          <button id="tour-close" type="button" aria-label="Chiudi la guida">×</button>
+        </div>
+        <p id="tour-text"></p>
+        <div class="tour-footer">
+          <span id="tour-counter"></span>
+          <div class="tour-actions">
+            <button id="tour-prev" type="button">Indietro</button>
+            <button id="tour-skip" type="button">Salta</button>
+            <button id="tour-next" type="button">Avanti</button>
+          </div>
+        </div>
       </div>
-      <div id="tour-text" style="line-height:1.6; margin-bottom:12px"></div>
-      <div id="tour-hint" style="font-size:13px; color:#f39c12; font-weight:bold; margin-bottom:12px"></div>
-      <button id="tour-next" type="button" style="background:#3498db; color:white; border:none; padding:8px 16px; border-radius:6px; cursor:pointer; width:100%">Avanti →</button>
     </div>
   `;
 
@@ -1508,75 +1520,27 @@ function mount() {
     await loadAll();
   });
 
-  // Tour interattivo semplice
-  const tourSteps = [
-    { title: "Benvenuta! 👋", text: "Questo tour ti guiderà passo passo. Segui le istruzioni in basso.", hint: "" },
-    { title: "1. scheda Chat 💬", text: "Clicca na scheda 'Chat' na barra in alto.", hint: "👉 Clicca 'Chat'", tab: "chat" },
-    { title: "2. Scrivi un messaggio ✍️", text: "Scrivi 'ciao' na casella di testo e premi Invia. Vedrai la risposta del bot.", hint: "👉 Scrivi un messaggio" },
-    { title: "3. Passa a operatrice 👤", text: "Clicca il pulsante 'Passa a operatrice' per rispondere tu.", hint: "👉 Clicca 'Passa a operatrice'", handover: true },
-    { title: "4. Agenda studio 📅", text: "Clicca na scheda 'Agenda studio' per vedere gli appuntamenti.", hint: "👉 Clicca 'Agenda studio'", tab: "agenda" },
-    { title: "Tour completato! 🎉", text: "Hai imparato le funzionalità principali. Ora usa la webapp llibero!", hint: "" },
-  ];
-  let tourStep = 0;
-  const tourTooltip = root.querySelector("#tour-tooltip");
-  const tourTitle = root.querySelector("#tour-title");
-  const tourText = root.querySelector("#tour-text");
-  const tourHint = root.querySelector("#tour-hint");
-
-  function showTour() {
-    const step = tourSteps[tourStep];
-    tourTitle.textContent = step.title;
-    tourText.textContent = step.text;
-    tourHint.textContent = step.hint || "";
-    tourTooltip.hidden = false;
-    const nextBtn = root.querySelector("#tour-next");
-    nextBtn.style.display = step.hint ? "none" : "block";
-    nextBtn.textContent = tourStep === tourSteps.length - 1 ? "Fine ✓" : "Avanti →";
-  }
-
-  function nextTour() {
-    tourStep++;
-    if (tourStep >= tourSteps.length) {
-      tourTooltip.hidden = true;
-      return;
-    }
-    showTour();
-  }
-
-  root.querySelector("#guide-btn").addEventListener("click", () => {
-    tourStep = 0;
-    showTour();
-  });
-  root.querySelector("#tour-close").addEventListener("click", () => {
-    tourTooltip.hidden = true;
-  });
-  root.querySelector("#tour-next").addEventListener("click", () => {
-    nextTour();
-  });
-
-  // Avanza il tour quando l'utente fa l'azione richiesta
-  document.addEventListener("click", (e) => {
-    const step = tourSteps[tourStep];
-    if (!step) return;
-    if (step.tab && state.tab === step.tab) {
-      setTimeout(nextTour, 400);
-    }
-    if (step.handover && state.handover === true) {
-      setTimeout(nextTour, 400);
-    }
-  });
-
   root.querySelectorAll(".tabs button").forEach((button) => {
     button.addEventListener("click", async () => {
-      state.tab = button.dataset.tab;
-      state.error = "";
-      if (state.tab !== "agenda") state.appointmentForm = null;
-      syncTabs();
-      showPanels();
-      showError();
-      await loadAll();
+      await activateTab(button.dataset.tab);
     });
   });
+
+  tourController = mountTour({
+    root,
+    getTab: () => state.tab,
+    activateTab,
+  });
+}
+
+async function activateTab(tab) {
+  state.tab = tab;
+  state.error = "";
+  if (state.tab !== "agenda") state.appointmentForm = null;
+  syncTabs();
+  showPanels();
+  showError();
+  await loadAll();
 }
 
 async function boot() {
@@ -1610,6 +1574,7 @@ async function boot() {
   }
   if (state.phone) await loadAll();
   else renderChat();
+  if (!tourDismissed()) await tourController?.startTour();
 }
 
 boot();
