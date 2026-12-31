@@ -702,3 +702,26 @@ npm run dev
 ```
 
 La demo di sviluppo è su [http://localhost:5173](http://localhost:5173) e inoltra le API al backend sulla porta 8000.
+
+---
+## Sikurezza e Best Practice
+
+### Variabili d ambiente mandatory
+Alcune variabili non hanno piu valori di default e devono essere definite in .env:
+- POSTGRES_PASSWORD — password del database PostgreSQL
+- META_VERIFY_TOKEN — token di verifica webhook Meta
+- PRIVACY_HASH_PEPPER — pepper per hash dei dati personali
+
+### Performance backend
+Il backend ora usa gunicorn con multiple worker Uvicorn:
+- Variabile UVICORN_WORKERS (default: 4)
+
+### CI/CD
+GitHub Actions in .github/workflows/ci.yml per test automatici
+
+### Backup database
+Servizio backup in docker-compose (profilo opzionale):
+docker compose --profile backup run --rm backup
+
+### Tab Sikurezza nella webapp
+Nuovo tab Sicurezza nella dashboard con best practice per la riflessologa

@@ -25,6 +25,7 @@ const TABS = [
   { id: "services", label: "Servizi" },
   { id: "hours", label: "Orari" },
   { id: "chats", label: "Conversazioni" },
+  { id: "security", label: "Sicurezza" },
 ];
 
 function romeToday() {
@@ -493,6 +494,10 @@ async function refreshDashboard() {
   state.conversations = conversations;
   if (!state.slotServiceId && services.find((item) => item.active)) {
     state.slotServiceId = services.find((item) => item.active).id;
+  }
+  if (state.tab === "security") {
+    renderSecurity(body);
+    return;
   }
   if (state.tab === "agenda") {
     state.monthAppointments = await api.appointments({
@@ -1011,6 +1016,10 @@ async function submitAppointmentForm() {
 function renderDashboard() {
   const body = document.querySelector("#dash-body");
   if (!body) return;
+  if (state.tab === "security") {
+    renderSecurity(body);
+    return;
+  }
   if (state.tab === "agenda") {
     renderAgenda(body);
     return;
@@ -1473,3 +1482,57 @@ async function boot() {
 }
 
 boot();
+
+function renderSecurity(body) {
+  body.innerHTML = `
+    <div class="security-panel">
+      <h2>🔒 Sicurezza e Best Practice</h2>
+      
+      <section class="security-section">
+        <h3>Variabili dAmbiente Obbligatorie</h3>
+        <p>Alcune configurazioni <strong>non hanno valori di default</strong> e devono essere definite nel file <code>.env</code>:</p>
+        <ul>
+          <li><code>POSTGRES_PASSWORD</code> — Password sicura per il database PostgreSQL</li>
+          <li><code>META_VERIFY_TOKEN</code> — Token di verifica per i webhook Meta</li>
+          <li><code>PRIVACY_HASH_PEPPER</code> — Pepper casuale per l'hashing dei dati personali</li>
+        </ul>
+      </section>
+      
+      <section class="security-section">
+        <h3>🔐 Privacy dei Dati</h3>
+        <p>Il sistema è configurato per minimizzare la conservazione dei dati personali:</p>
+        <ul>
+          <li>Nome e telefono delle clienti <strong>non vengono salvati</strong> sul database (modalità privacy minimale)</li>
+          <li>In agenda e conversazioni compare un <strong>codice cliente</strong> (es. Cliente #1234) generato dal numero</li>
+          <li>Se Google Calendar è attivo, i dati si aggiornano direttamente sull'evento senza essere memorizzati localmente</li>
+        </ul>
+      </section>
+      
+      <section class="security-section">
+        <h3>⚡ Performance</h3>
+        <p>Il backend usa <strong>gunicorn</strong> con worker multipli per gestire meglio il carico:</p>
+        <ul>
+          <li>Variabile <code>UVICORN_WORKERS</code> (default: 4 worker)</li>
+          <li>Configurabile nel file <code>.env</code></li>
+        </ul>
+      </section>
+      
+      <section class="security-section">
+        <h3>💾 Backup</h3>
+        <p>Per fare un backup manuale del database:</p>
+        <pre><code>docker compose --profile backup run --rm backup</code></pre>
+        <p>I backup vengono salvati nella cartella <code>./backups/</code> e ruotati automaticamente.</p>
+      </section>
+      
+      <section class="security-section">
+        <h3>📋 Raccomandazioni</h3>
+        <ul>
+          <li>Cambia le password di default prima di mettere in produzione</li>
+          <li>Genera un <code>PRIVACY_HASH_PEPPER</code> casuale e sicuro</li>
+          <li>Esegui backup regolari del database</li>
+          <li>Mantieni aggiornate le dipendenze</li>
+        </ul>
+      </section>
+    </div>
+  `;
+}
