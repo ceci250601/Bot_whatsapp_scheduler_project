@@ -1,4 +1,5 @@
 export const TOUR_STORAGE_KEY = "studio-riflessologia-tour-dismissed";
+export const TOUR_STEP_KEY = "studio-riflessologia-tour-step";
 
 export const TOUR_STEPS = [
   {
@@ -117,6 +118,23 @@ export function rememberTourDismissed(storage = globalThis.localStorage) {
   }
 }
 
+export function getSavedTourStep(storage = globalThis.localStorage) {
+  try {
+    const saved = storage?.getItem(TOUR_STEP_KEY);
+    return saved ? parseInt(saved, 10) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveTourStep(step, storage = globalThis.localStorage) {
+  try {
+    storage?.setItem(TOUR_STEP_KEY, String(step));
+  } catch {
+    // Ignora errori di storage
+  }
+}
+
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -208,6 +226,7 @@ export function mountTour({ root, getTab, activateTab }) {
   async function showStep(index) {
     const token = ++placeToken;
     stepIndex = index;
+    saveTourStep(index);
     const step = currentStep();
     if (!step) return;
     clearHighlight();
@@ -231,18 +250,22 @@ export function mountTour({ root, getTab, activateTab }) {
     place();
   }
 
-  function closeTour({ remember = true } = {}) {
+  function closeTour({ remember = true, completed = false } = {}) {
     open = false;
     placeToken += 1;
     clearHighlight();
     tourRoot.hidden = true;
     hole.hidden = true;
+    if (completed) {
+      saveTourStep(0);
+    }
     if (remember) rememberTourDismissed();
   }
 
   async function startTour() {
     open = true;
-    await showStep(0);
+    const savedStep = getSavedTourStep();
+    await showStep(savedStep);
   }
 
   guideBtn?.addEventListener("click", () => {
@@ -255,7 +278,7 @@ export function mountTour({ root, getTab, activateTab }) {
   });
   nextBtn?.addEventListener("click", () => {
     if (stepIndex >= TOUR_STEPS.length - 1) {
-      closeTour();
+      closeTour({ completed: true });
       return;
     }
     showStep(stepIndex + 1);
