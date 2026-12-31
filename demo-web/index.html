@@ -1,6 +1,20 @@
 <!DOCTYPE html>
 <html lang="it-IT">
   <head>
+  <script>
+    (function() {
+      try {
+        var user = localStorage.getItem('user');
+        if (!user || user === 'null' || user === 'undefined') {
+          window.location.replace('/login.html');
+          return;
+        }
+      } catch(e) {
+        window.location.replace('/login.html');
+      }
+    })();
+  </script>
+
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Studio Riflessologia · Demo WhatsApp</title>
@@ -12,11 +26,6 @@
     />
   </head>
   <body>
-  <script>
-    if (!localStorage.getItem('user')) {
-      window.location.href = '/login.html';
-    }
-    </script>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>
