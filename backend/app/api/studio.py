@@ -617,6 +617,7 @@ def demo_inbound(payload: DemoInboundIn, db: Session = Depends(get_db)) -> list[
             interactive_id=payload.interactive_id,
             interactive_title=payload.interactive_title,
             profile_name=payload.profile_name or "",
+            deliver=False,
         )
         key = resolve_storage_key(payload.phone)
     except ValueError as exc:
