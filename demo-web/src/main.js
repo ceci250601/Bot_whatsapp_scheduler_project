@@ -1479,34 +1479,3 @@ async function boot() {
 
 boot();
 
-function renderSecurity(body) {
-  const privacyOn = state.settings?.privacy_minimal_db !== false;
-  const privacyText = privacyOn
-    ? "Privacy attiva (PRIVACY_MINIMAL_DB=true): in agenda e conversazioni compare il codice Cliente #XXXX. Nome e numero non restano in chiaro sul database."
-    : "Privacy disattivata (PRIVACY_MINIMAL_DB=false): agenda e conversazioni mostrano nome e numero salvati sul server.";
-  body.innerHTML = `
-    <div class="security-panel">
-      <p class="hint">Controlli utili prima di usare la demo fuori dal PC locale. Il backend resta un solo processo, così i timer dei promemoria non partono due volte.</p>
-      <section class="security-section">
-        <h3>Variabili d'ambiente</h3>
-        <p>In locale la demo parte anche con i valori predefiniti. Prima della produzione cambia almeno:</p>
-        <ul>
-          <li><code>POSTGRES_PASSWORD</code>: password del database. Se il volume <code>postgres_data</code> esiste già, cambiare la variabile non aggiorna la password dentro PostgreSQL.</li>
-          <li><code>META_VERIFY_TOKEN</code>: deve coincidere con il token salvato nella dashboard Meta.</li>
-          <li><code>PRIVACY_HASH_PEPPER</code>: valore lungo e casuale per l'hash del telefono.</li>
-        </ul>
-      </section>
-      <section class="security-section">
-        <h3>Privacy dei dati</h3>
-        <p>${escapeHtml(privacyText)}</p>
-        <p>Con Google Calendar attivo e privacy attiva, nome e telefono si possono leggere dall'evento senza salvarli sul database.</p>
-      </section>
-      <section class="security-section">
-        <h3>Backup</h3>
-        <p>Per un backup manuale del database:</p>
-        <pre><code>docker compose --profile backup run --rm backup</code></pre>
-        <p>Il file finisce in <code>./backups/</code>. I backup più vecchi di 7 giorni vengono eliminati.</p>
-      </section>
-    </div>
-  `;
-}
