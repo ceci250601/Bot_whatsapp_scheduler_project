@@ -1,5 +1,4 @@
 export const TOUR_STORAGE_KEY = "studio-riflessologia-tour-dismissed";
-export const TOUR_STEP_KEY = "studio-riflessologia-tour-step";
 
 export const TOUR_STEPS = [
   {
@@ -118,25 +117,22 @@ export function rememberTourDismissed(storage = globalThis.localStorage) {
   }
 }
 
-export function getSavedTourStep(storage = globalThis.localStorage) {
-  try {
-    const saved = storage?.getItem(TOUR_STEP_KEY);
-    return saved ? parseInt(saved, 10) : 0;
-  } catch {
-    return 0;
-  }
-}
-
-export function saveTourStep(step, storage = globalThis.localStorage) {
-  try {
-    storage?.setItem(TOUR_STEP_KEY, String(step));
-  } catch {
-    // Ignora errori di storage
-  }
+export function firstTourStep() {
+  return TOUR_STEPS[0];
 }
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function nextFrame() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => resolve());
+      return;
+    }
+    setTimeout(resolve, 16);
+  });
 }
 
 async function waitForTarget(selector, attempts = 25) {
@@ -175,6 +171,32 @@ export function mountTour({ root, getTab, activateTab }) {
 
   function clearHighlight() {
     document.querySelectorAll(".tour-target").forEach((node) => node.classList.remove("tour-target"));
+  }
+
+  function hideOverlay() {
+    tourRoot.hidden = true;
+    hole.hidden = true;
+  }
+
+  function applyStepText(step, index) {
+    titleEl.textContent = step.title;
+    textEl.textContent = step.text;
+    counterEl.textContent = `${index + 1} / ${TOUR_STEPS.length}`;
+    prevBtn.disabled = index === 0;
+    nextBtn.textContent = index === TOUR_STEPS.length - 1 ? "Fine" : "Avanti";
+  }
+
+  function resetTourUi() {
+    stepIndex = 0;
+    clearHighlight();
+    hideOverlay();
+    applyStepText(firstTourStep(), 0);
+    tooltip.style.top = "";
+    tooltip.style.left = "";
+    hole.style.top = "";
+    hole.style.left = "";
+    hole.style.width = "";
+    hole.style.height = "";
   }
 
   function place() {
@@ -228,58 +250,42 @@ export function mountTour({ root, getTab, activateTab }) {
     stepIndex = index;
     const step = currentStep();
     if (!step) return;
-    // Nascondi SEMPRE il tooltip all'inizio per evitare flash
-    tourRoot.hidden = true;
-    hole.hidden = true;
+
+    const tabChanged = Boolean(step.tab && getTab() !== step.tab);
+    const mustReveal = tourRoot.hidden || tabChanged;
+    if (mustReveal) hideOverlay();
     clearHighlight();
-    // Se serve cambiare tab, aspetta che sia davvero attivo
-    if (step.tab && getTab() !== step.tab) {
+
+    if (tabChanged) {
       await activateTab(step.tab);
-      // Aspetta che il tab siaจริง attivo nel DOM
-      let attempts = 0;
-      while (getTab() !== step.tab && attempts < 50) {
-        await wait(20);
-        attempts++;
-      }
-      // Pause extra per assurance rendering
-      await wait(100);
     }
     if (token !== placeToken || !open) return;
+
     const target = await waitForTarget(step.target);
     if (token !== placeToken || !open) return;
-    titleEl.textContent = step.title;
-    textEl.textContent = step.text;
-    counterEl.textContent = `${stepIndex + 1} / ${TOUR_STEPS.length}`;
-    prevBtn.disabled = stepIndex === 0;
-    nextBtn.textContent = stepIndex === TOUR_STEPS.length - 1 ? "Fine" : "Avanti";
-    // Piccola pausa prima di mostrare per assurance che tutto sia renderizzato
-    await wait(50);
-    if (token !== placeToken || !open) return;
-    tourRoot.hidden = false;
+
+    applyStepText(step, stepIndex);
     if (target) {
-      target.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
-      await wait(200);
+      target.scrollIntoView({ block: "center", inline: "nearest", behavior: "auto" });
     }
+    await nextFrame();
+    await nextFrame();
     if (token !== placeToken || !open) return;
+
     place();
+    tourRoot.hidden = false;
   }
 
   function closeTour({ remember = true } = {}) {
     open = false;
     placeToken += 1;
-    clearHighlight();
-    tourRoot.hidden = true;
-    hole.hidden = true;
+    resetTourUi();
     if (remember) rememberTourDismissed();
   }
 
   async function startTour() {
     open = true;
-    saveTourStep(0);
-    // Nascondi subito il tooltip per evitare flash della scheda precedente
-    tourRoot.hidden = true;
-    hole.hidden = true;
-    clearHighlight();
+    resetTourUi();
     await showStep(0);
   }
 
@@ -306,15 +312,20 @@ export function mountTour({ root, getTab, activateTab }) {
     }
   });
   window.addEventListener("resize", () => {
-    if (open) place();
+    if (open && !tourRoot.hidden) place();
   });
-  window.addEventListener("scroll", () => {
-    if (open) place();
-  }, true);
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (open && !tourRoot.hidden) place();
+    },
+    true,
+  );
 
   return {
     startTour,
     closeTour,
     isOpen: () => open,
+    currentIndex: () => stepIndex,
   };
 }

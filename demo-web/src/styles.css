@@ -618,8 +618,6 @@ button { cursor: pointer; }
   pointer-events: none;
 }
 .tour-target {
-  position: relative;
-  z-index: 9002;
   outline: 3px solid #c4a46a;
   outline-offset: 3px;
 }
@@ -633,6 +631,7 @@ button { cursor: pointer; }
   padding: 14px 16px;
   box-shadow: var(--shadow);
   max-width: calc(100vw - 24px);
+  transition: none;
 }
 .tour-tooltip-head {
   display: flex;

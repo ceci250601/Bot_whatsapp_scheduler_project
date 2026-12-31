@@ -685,7 +685,7 @@ cd demo-web
 npm test
 ```
 
-I test verificano il selettore orario a 24 ore, che ogni scheda della dashboard abbia una funzione di disegno presente e che ogni passo della Guida punti a un elemento davvero presente nella scheda indicata.
+I test verificano il selettore orario a 24 ore, che ogni scheda della dashboard abbia una funzione di disegno presente, che ogni passo della Guida punti a un elemento davvero presente nella scheda indicata e che riaprendo la Guida si torni subito al primo passo.
 
 All'avvio il backend rimuove chat e appuntamenti rimasti dai vecchi numeri fittizi della demo (`393331110001` e gli altri due preset). Gli altri appuntamenti non vengono toccati.
 
@@ -709,7 +709,7 @@ npm run dev
 
 La demo di sviluppo è su [http://localhost:5173](http://localhost:5173) e inoltra le API al backend sulla porta 8000.
 
-Nella demo, **Guida** riapre il tour anche dopo averlo saltato. Esc, Salta o la × lo chiudono. Il tour ricorda la chiusura nel browser, così non riparte a ogni ricarica.
+Nella demo, **Guida** riapre il tour anche dopo averlo saltato, sempre dal primo passo. Esc, Salta o la × lo chiudono. Il tour ricorda la chiusura nel browser, così non riparte a ogni ricarica. Tra un passo e l'altro la scheda cambia solo dopo che il contenuto è pronto, così il riquadro non compare sulla schermata precedente.
 
 ## Sicurezza, backup e CI
 
