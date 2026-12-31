@@ -91,7 +91,9 @@ cp .env.example .env   # solo la prima volta, se `.env` non esiste ancora
 docker compose up -d
 ```
 
-Se le immagini non sono ancora state costruite, usa `docker compose up --build -d`. Per questi test lascia `WHATSAPP_MODE=demo` in `.env`. Poi apri [http://localhost:8080](http://localhost:8080). In alto a destra deve comparire **Modalità demo**.
+Se le immagini non sono ancora state costruite, usa `docker compose up --build -d`. Per questi test lascia `WHATSAPP_MODE=demo` in `.env`. Poi apri [http://localhost:8080](http://localhost:8080). La prima volta compare la pagina di accesso: registrati con nome, cognome, email, password e telefono, poi entra. In alto devono comparire nome e cognome e il pulsante **Esci**. In alto a destra deve comparire anche **Modalità demo**.
+
+Gli account sono del personale dello studio: nome e cognome restano salvati sul server. Le password non vengono salvate in chiaro e non finiscono nei log. Se un account vecchio non ha ancora il nome, dopo l'accesso la pagina chiede di inserirlo.
 
 ### 2. Prova la chat come una cliente
 
@@ -624,7 +626,14 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `POST` | `/webhook` | Messaggi in arrivo (testo, pulsanti, liste) |
 | `POST` | `/webhook/twilio` | Webhook Twilio Try out WhatsApp / Sandbox (`From`, `Body`, form urlencoded) |
 | `GET` | `/health` | Stato del backend e modalità WhatsApp |
+| `POST` | `/api/auth/register` | Crea un account dello studio (`nome`, `cognome`, `email`, `password`, `phone`) |
+| `POST` | `/api/auth/login` | Accede e restituisce un token di sessione |
+| `GET` | `/api/auth/me` | Nome e cognome dell'utente collegato |
+| `PATCH` | `/api/auth/me` | Aggiorna nome e cognome |
+| `POST` | `/api/auth/logout` | Chiude la sessione |
 | `GET` | `/calendar/{token}.ics` | File calendario della cliente (token HMAC; `404` se non valido) |
+
+Le API della dashboard richiedono l'intestazione `Authorization: Bearer <token>`. Dopo **Esci** il token non vale più.
 
 ### Demo e agenda
 

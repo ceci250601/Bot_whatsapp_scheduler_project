@@ -1,5 +1,5 @@
 import "./styles.css";
-import { api } from "./api.js";
+import { api, clearSession } from "./api.js";
 import { bindTime24, isTime24, normalizeTime24, readTime24, time24FieldHtml } from "./time24.js";
 import { securityPanelHtml } from "./security.js";
 import { mountTour, tourDismissed, getTourSteps } from "./tour.js";
@@ -63,6 +63,7 @@ const state = {
   selectedDay: today,
   slotServiceId: null,
   handover: false,
+  user: null,
   error: "",
   reminderNotice: "",
   agendaNotice: "",
@@ -1388,7 +1389,7 @@ function mount() {
           <span class="user-info" id="user-info"></span>
           <button class="ghost" id="guide-btn" type="button">Guida</button>
           <div class="mode-pill" id="mode-pill">Caricamento…</div>
-          <button class="ghost" id="logout-btn" type="button" style="background:#c00;color:white;">Logout</button>
+          <button class="ghost" id="logout-btn" type="button">Esci</button>
         </div>
       </header>
       <nav class="tabs" aria-label="Sezioni della demo">
@@ -1528,12 +1529,11 @@ function mount() {
     });
   });
 
-  const user = JSON.parse(localStorage.getItem("user") || "{}");
   tourController = mountTour({
     root,
     getTab: () => state.tab,
     activateTab,
-    userName: user.nome || "",
+    userName: state.user?.nome || "",
   });
 }
 
@@ -1547,8 +1547,67 @@ async function activateTab(tab) {
   await loadAll();
 }
 
+function showUserName(user) {
+  const userInfoEl = document.querySelector("#user-info");
+  if (!userInfoEl) return;
+  const fullName = [user?.nome, user?.cognome].filter(Boolean).join(" ").trim();
+  userInfoEl.textContent = fullName;
+}
+
+function askMissingName(user) {
+  if (!user?.needs_name) return Promise.resolve(user);
+  return new Promise((resolve) => {
+    const card = document.createElement("div");
+    card.className = "profile-card";
+    card.innerHTML = `
+      <form>
+        <strong>Come ti chiami?</strong>
+        <p>Inserisci nome e cognome: compariranno in alto nella pagina.</p>
+        <input name="nome" maxlength="80" required placeholder="Nome" />
+        <input name="cognome" maxlength="80" required placeholder="Cognome" />
+        <p class="error" id="profile-error"></p>
+        <button class="primary" type="submit">Salva</button>
+      </form>
+    `;
+    document.body.append(card);
+    card.querySelector("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      try {
+        const updated = await api.updateProfile({
+          nome: String(data.get("nome") || ""),
+          cognome: String(data.get("cognome") || ""),
+        });
+        card.remove();
+        resolve(updated);
+      } catch (error) {
+        card.querySelector("#profile-error").textContent = error.message;
+      }
+    });
+  });
+}
+
 async function boot() {
+  try {
+    state.user = await api.me();
+  } catch {
+    clearSession();
+    location.replace("/login.html");
+    return;
+  }
+  state.user = await askMissingName(state.user);
   mount();
+  showUserName(state.user);
+  const logoutBtn = document.querySelector("#logout-btn");
+  logoutBtn?.addEventListener("click", async () => {
+    try {
+      await api.logout();
+    } catch {
+      // Anche se la sessione è già scaduta, si torna comunque all'accesso.
+    }
+    clearSession();
+    location.replace("/login.html");
+  });
   try {
     state.settings = await api.settings();
     const modeLabels = {
@@ -1578,27 +1637,17 @@ async function boot() {
   }
   if (state.phone) await loadAll();
   else renderChat();
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
-const firstLogin = localStorage.getItem('first_login') === 'true' || user.first_login === true;
-
-// Popola info utente nel header
-const userInfoEl = document.getElementById('user-info');
-if (userInfoEl && user.nome) {
-  userInfoEl.textContent = user.nome + ' ' + (user.cognome || '');
-  userInfoEl.style.cssText = 'color:#1a4d2e;font-weight:600;margin-right:10px;';
-}
-
-// Logout handler
-const logoutBtn = document.getElementById('logout-btn');
-if (logoutBtn) {
-  logoutBtn.addEventListener('click', () => {
-    localStorage.removeItem('user');
-    localStorage.removeItem('first_login');
-    window.location.href = '/login.html';
-  });
-}
-
-if (firstLogin || !tourDismissed()) await tourController?.startTour();
+  if (state.user?.first_login || !tourDismissed()) {
+    await tourController?.startTour();
+    if (state.user?.first_login) {
+      try {
+        await api.firstLoginDone();
+        state.user.first_login = false;
+      } catch {
+        // Il tour resta usabile anche se il flag non si aggiorna.
+      }
+    }
+  }
 }
 
 boot();

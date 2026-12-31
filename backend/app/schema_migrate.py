@@ -40,6 +40,7 @@ def ensure_schema(engine: Engine) -> None:
             else:
                 statements.append("ALTER TABLE appointments ADD COLUMN reminder_sent_at DATETIME")
     _ensure_reminder_logs_table(engine)
+    _ensure_user_sessions_table(engine)
     conversation_cols = _columns(engine, "conversations")
     if conversation_cols:
         if "phone_hash" not in conversation_cols:
@@ -66,6 +67,34 @@ def ensure_schema(engine: Engine) -> None:
 
     if privacy_enabled():
         _anonymize_existing_rows(engine)
+
+
+def _ensure_user_sessions_table(engine: Engine) -> None:
+    """Crea le sessioni di accesso sui database già esistenti."""
+    inspector = inspect(engine)
+    if "user_sessions" in inspector.get_table_names():
+        return
+    if engine.dialect.name == "postgresql":
+        statement = """
+        CREATE TABLE IF NOT EXISTS user_sessions (
+            id SERIAL PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            token_hash VARCHAR(64) NOT NULL UNIQUE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """
+    else:
+        statement = """
+        CREATE TABLE IF NOT EXISTS user_sessions (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            token_hash VARCHAR(64) NOT NULL UNIQUE,
+            created_at DATETIME NOT NULL
+        )
+        """
+    with engine.begin() as connection:
+        connection.execute(text(statement))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_user_sessions_user_id ON user_sessions (user_id)"))
 
 
 def _ensure_reminder_logs_table(engine: Engine) -> None:

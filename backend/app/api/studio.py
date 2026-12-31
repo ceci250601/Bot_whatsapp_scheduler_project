@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.api.auth import get_current_user
 from app.config import get_settings
 from app.database import get_db
 from app.demo_contacts import normalize_demo_phone, resolve_demo_contact
@@ -57,7 +58,7 @@ from app.schemas import (
 from app.seed import seed_if_empty
 from app.timeutils import combine_local, ensure_aware, format_time, now_local, tz
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", dependencies=[Depends(get_current_user)])
 
 
 def _public_phone(item_phone: str, display_code: str) -> str:

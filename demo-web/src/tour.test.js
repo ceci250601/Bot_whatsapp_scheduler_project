@@ -8,6 +8,7 @@ import {
   mountTour,
   rememberTourDismissed,
   tourDismissed,
+  welcomeTitle,
 } from "./tour.js";
 
 const mainSource = readFileSync(new URL("./main.js", import.meta.url), "utf8");
@@ -85,6 +86,15 @@ test("every tour step points at markup that exists on its tab", () => {
     );
     assert.doesNotMatch(step.title + step.text, /na scheda|lliber|Conversazioni/);
   }
+});
+
+test("welcome step uses first name only and falls back without a name", () => {
+  assert.equal(welcomeTitle("Giulia"), "Benvenuto/a Giulia");
+  assert.equal(welcomeTitle("  Anna  "), "Benvenuto/a Anna");
+  assert.equal(welcomeTitle(""), "Benvenuto/a");
+  assert.equal(welcomeTitle("<b>Luca</b>"), "Benvenuto/a <b>Luca</b>");
+  assert.equal(firstTourStep("Giulia").title, "Benvenuto/a Giulia");
+  assert.equal(firstTourStep().title, "Benvenuto/a");
 });
 
 test("tour dismissal is remembered and does not store secrets", () => {

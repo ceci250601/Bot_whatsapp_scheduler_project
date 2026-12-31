@@ -4,8 +4,8 @@
   <script>
     (function() {
       try {
-        var user = localStorage.getItem('user');
-        if (!user || user === 'null' || user === 'undefined') {
+        var token = localStorage.getItem('auth_token');
+        if (!token || token === 'null' || token === 'undefined') {
           window.location.replace('/login.html');
           return;
         }

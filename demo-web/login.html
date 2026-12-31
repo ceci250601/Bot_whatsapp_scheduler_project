@@ -94,11 +94,11 @@
       <div class="success-message" id="success-register"></div>
       <div class="form-group">
         <label>Nome</label>
-        <input type="text" id="register-nome" placeholder="Mario" required>
+        <input type="text" id="register-nome" placeholder="Mario" required minlength="2" maxlength="80">
       </div>
       <div class="form-group">
         <label>Cognome</label>
-        <input type="text" id="register-cognome" placeholder="Rossi" required>
+        <input type="text" id="register-cognome" placeholder="Rossi" required minlength="2" maxlength="80">
       </div>
       <div class="form-group">
         <label>Email</label>
@@ -146,15 +146,19 @@
         });
         const data = await res.json();
         if (!res.ok) { showError('error-login', data.detail || 'Errore login'); return; }
-        localStorage.setItem('user', JSON.stringify(data));
-        localStorage.setItem('first_login', data.first_login);
+        localStorage.setItem('auth_token', data.token);
+        localStorage.setItem('user', JSON.stringify({ nome: data.nome, cognome: data.cognome }));
         window.location.href = '/';
       } catch (e) { showError('error-login', 'Errore di connessione'); }
     }
     async function doRegister() {
       clearMessages();
-      const nome = document.getElementById('register-nome').value;
-      const cognome = document.getElementById('register-cognome').value;
+      const nome = document.getElementById('register-nome').value.trim();
+      const cognome = document.getElementById('register-cognome').value.trim();
+      if (nome.length < 2 || cognome.length < 2) {
+        showError('error-register', 'Inserisci nome e cognome.');
+        return;
+      }
       const email = document.getElementById('register-email').value;
       const password = document.getElementById('register-password').value;
       const phone = document.getElementById('register-phone').value;

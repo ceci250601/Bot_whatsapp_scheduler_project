@@ -1,13 +1,17 @@
 export const TOUR_STORAGE_KEY = "studio-riflessologia-tour-dismissed";
 
+export function welcomeTitle(firstName = "") {
+  const name = String(firstName || "").trim();
+  return name ? `Benvenuto/a ${name}` : "Benvenuto/a";
+}
+
 export function getTourSteps(userName = "") {
-  const welcomeTitle = userName ? `Benvenuta, ${userName}!` : "Benvenuta";
   return [
   {
     id: "welcome",
     tab: "chat",
     target: "#guide-btn",
-    title: welcomeTitle,
+    title: welcomeTitle(userName),
     text: "Questa guida ti mostra, un passo alla volta, dove si trovano le cose principali dello studio. Puoi andare avanti, tornare indietro o saltarla.",
   },
   {
@@ -104,6 +108,8 @@ export function getTourSteps(userName = "") {
 ];
 }
 
+export const TOUR_STEPS = getTourSteps();
+
 export function tourDismissed(storage = globalThis.localStorage) {
   try {
     return storage?.getItem(TOUR_STORAGE_KEY) === "1";
@@ -120,8 +126,8 @@ export function rememberTourDismissed(storage = globalThis.localStorage) {
   }
 }
 
-export function firstTourStep() {
-  return TOUR_STEPS[0];
+export function firstTourStep(userName = "") {
+  return getTourSteps(userName)[0];
 }
 
 function wait(ms) {
@@ -151,7 +157,8 @@ function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }
 
-export function mountTour({ root, getTab, activateTab }) {
+export function mountTour({ root, getTab, activateTab, userName = "" }) {
+  const steps = getTourSteps(userName);
   const tourRoot = root.querySelector("#tour-root");
   const hole = root.querySelector("#tour-hole");
   const tooltip = root.querySelector("#tour-tooltip");
@@ -169,7 +176,7 @@ export function mountTour({ root, getTab, activateTab }) {
   let placeToken = 0;
 
   function currentStep() {
-    return TOUR_STEPS[stepIndex];
+    return steps[stepIndex];
   }
 
   function clearHighlight() {
@@ -184,16 +191,16 @@ export function mountTour({ root, getTab, activateTab }) {
   function applyStepText(step, index) {
     titleEl.textContent = step.title;
     textEl.textContent = step.text;
-    counterEl.textContent = `${index + 1} / ${TOUR_STEPS.length}`;
+    counterEl.textContent = `${index + 1} / ${steps.length}`;
     prevBtn.disabled = index === 0;
-    nextBtn.textContent = index === TOUR_STEPS.length - 1 ? "Fine" : "Avanti";
+    nextBtn.textContent = index === steps.length - 1 ? "Fine" : "Avanti";
   }
 
   function resetTourUi() {
     stepIndex = 0;
     clearHighlight();
     hideOverlay();
-    applyStepText(firstTourStep(), 0);
+    applyStepText(steps[0], 0);
     tooltip.style.top = "";
     tooltip.style.left = "";
     hole.style.top = "";
@@ -301,7 +308,7 @@ export function mountTour({ root, getTab, activateTab }) {
     if (stepIndex > 0) showStep(stepIndex - 1);
   });
   nextBtn?.addEventListener("click", () => {
-    if (stepIndex >= TOUR_STEPS.length - 1) {
+    if (stepIndex >= steps.length - 1) {
       closeTour();
       return;
     }

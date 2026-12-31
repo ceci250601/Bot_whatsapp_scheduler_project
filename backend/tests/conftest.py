@@ -95,6 +95,23 @@ def client(db: Session) -> TestClient:
 
     app.dependency_overrides[get_db] = _override
     with TestClient(app) as test_client:
+        registered = test_client.post(
+            "/api/auth/register",
+            json={
+                "nome": "Giulia",
+                "cognome": "Bianchi",
+                "email": "studio@example.com",
+                "password": "password123",
+                "phone": "3331234567",
+            },
+        )
+        assert registered.status_code == 200, registered.text
+        logged = test_client.post(
+            "/api/auth/login",
+            json={"email": "studio@example.com", "password": "password123"},
+        )
+        assert logged.status_code == 200, logged.text
+        test_client.headers["Authorization"] = f"Bearer {logged.json()['token']}"
         yield test_client
     app.dependency_overrides.clear()
 

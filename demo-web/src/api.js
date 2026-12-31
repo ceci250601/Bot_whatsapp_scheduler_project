@@ -13,11 +13,38 @@ function formatDetail(detail) {
   return JSON.stringify(detail);
 }
 
+export function authToken() {
+  try {
+    return localStorage.getItem("auth_token") || "";
+  } catch {
+    return "";
+  }
+}
+
+export function clearSession() {
+  try {
+    localStorage.removeItem("auth_token");
+    localStorage.removeItem("user");
+    localStorage.removeItem("first_login");
+  } catch {
+    // La pagina di accesso resta raggiungibile anche senza memoria locale.
+  }
+}
+
 async function request(path, options = {}) {
+  const token = authToken();
   const response = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {}),
+    },
     ...options,
   });
+  if (response.status === 401 && !path.startsWith("/api/auth/login") && !path.startsWith("/api/auth/register")) {
+    clearSession();
+    if (!location.pathname.endsWith("/login.html")) location.replace("/login.html");
+  }
   if (!response.ok) {
     let detail = "Errore di rete";
     const text = await response.text();
@@ -34,6 +61,10 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  me: () => request("/api/auth/me"),
+  updateProfile: (payload) => request("/api/auth/me", { method: "PATCH", body: JSON.stringify(payload) }),
+  logout: () => request("/api/auth/logout", { method: "POST" }),
+  firstLoginDone: () => request("/api/auth/first-login-done", { method: "POST" }),
   settings: () => request("/api/settings"),
   demoContact: (phone) => request(`/api/demo/contact?phone=${encodeURIComponent(phone)}`),
   services: () => request("/api/services"),
