@@ -262,7 +262,7 @@ def _handle_idle(
         return _show_appointments(db, conversation, now, action="cancel")
     _set_state(conversation, "idle")
     db.commit()
-    return [main_menu_message()]
+    return [text_message("Non ho capito. Scrivi MENU per vedere le opzioni.")]
 
 
 def _show_appointments(

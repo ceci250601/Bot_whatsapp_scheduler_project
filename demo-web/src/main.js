@@ -1254,9 +1254,11 @@ function renderHandoverUi() {
   const banner = document.querySelector("#handover-banner");
   const operatorBox = document.querySelector("#operator-box");
   const handoverBtn = document.querySelector("#handover-toggle");
+  const botBadge = document.querySelector("#bot-active-badge");
   if (!banner || !operatorBox) return;
   banner.hidden = !state.handover;
   operatorBox.hidden = !state.handover;
+  if (botBadge) botBadge.hidden = state.handover;
   if (handoverBtn) {
     handoverBtn.textContent = state.handover ? "🤖 Riprendi bot" : "👤 Passa a operatrice";
     handoverBtn.style.color = state.handover ? "#27ae60" : "#f39c12";
@@ -1404,7 +1406,8 @@ function mount() {
               <select id="preset-phone"></select>
             </div>
             <p class="error" id="error" style="padding:0 12px"></p>
-            <p class="badge warn" id="handover-banner" hidden style="margin:8px 12px">Bot in pausa: sta rispondendo l'operatrice.</p>
+            <p class="badge warn" id="handover-banner" hidden style="margin:8px 12px">👤 Stai parlando con l'operatrice (umana). Il bot è in pausa.</p>
+            <p class="badge" id="bot-active-badge" style="margin:8px 12px; background:#27ae60; color:white">🤖 Stai parlando con il BOT (automatico). Scrivi MENU per le opzioni.</p>
             <div class="chat" id="chat"></div>
             <form class="composer" id="composer">
               <input id="text-input" placeholder="Scrivi un messaggio" autocomplete="off" />
