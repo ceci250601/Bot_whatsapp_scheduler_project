@@ -526,7 +526,7 @@ function renderChat() {
   const chat = document.querySelector("#chat");
   if (!chat) return;
   if (!state.messages.length) {
-    chat.innerHTML = `<p class="empty">Scrivi «ciao» per aprire il menu del bot.</p>`;
+    chat.innerHTML = `<p class="empty">Nessun messaggio. Scrivi per iniziare la conversazione.</p>`;
     return;
   }
   chat.innerHTML = "";
@@ -1411,7 +1411,6 @@ function mount() {
               <select id="client-select" style="margin-right:8px"></select>
               <input id="phone-input" value="${state.phone}" placeholder="Numero cliente" />
               <button class="ghost" id="open-chat" type="button">Apri chat</button>
-              <button class="ghost" id="start-menu" type="button">Menu</button>
               <button class="ghost" id="clear-chat" type="button" style="color:#e74c3c">🗑️ Svuota chat</button>
               <button class="ghost" id="handover-toggle" type="button"></button>
             </div>
@@ -1509,7 +1508,6 @@ function mount() {
   root.querySelector("#open-chat").addEventListener("click", async () => {
     await openChatForPhone(root.querySelector("#phone-input").value);
   });
-  root.querySelector("#start-menu").addEventListener("click", () => sendText("menu"));
   root.querySelector("#composer").addEventListener("submit", async (event) => {
     event.preventDefault();
     const input = root.querySelector("#text-input");
