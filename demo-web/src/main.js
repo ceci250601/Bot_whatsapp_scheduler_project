@@ -1793,6 +1793,23 @@ function renderSettings(body) {
         </form>
       </section>
       <section class="security-section">
+        <h3>Cambia password</h3>
+        <form id="change-password-form" class="account-form">
+          <label>Password attuale
+            <input name="current_password" type="password" autocomplete="current-password" required />
+          </label>
+          <label>Nuova password
+            <input name="new_password" type="password" autocomplete="new-password" required minlength="8" />
+          </label>
+          <label>Conferma nuova password
+            <input name="confirm_password" type="password" autocomplete="new-password" required minlength="8" />
+          </label>
+          <p class="error" id="change-password-error"></p>
+          <p class="notice" id="change-password-notice" hidden></p>
+          <button class="primary" type="submit">Cambia password</button>
+        </form>
+      </section>
+      <section class="security-section">
         <h3>Elimina account</h3>
         <p>L'eliminazione è definitiva. Il tuo accesso viene cancellato e non si può recuperare. Appuntamenti, clienti e messaggi dello studio restano.</p>
         <button class="danger" id="delete-account" type="button">Elimina account</button>
@@ -1830,6 +1847,28 @@ function renderSettings(body) {
       errorEl.textContent = error.message;
     }
   });
+  const changePasswordForm = body.querySelector("#change-password-form");
+  changePasswordForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(changePasswordForm);
+    const errorEl = body.querySelector("#change-password-error");
+    const noticeEl = body.querySelector("#change-password-notice");
+    errorEl.textContent = "";
+    noticeEl.hidden = true;
+    try {
+      await api.changePassword({
+        current_password: String(data.get("current_password") || ""),
+        new_password: String(data.get("new_password") || ""),
+        confirm_password: String(data.get("confirm_password") || ""),
+      });
+      changePasswordForm.reset();
+      noticeEl.hidden = false;
+      noticeEl.textContent = "Password cambiata con successo.";
+    } catch (error) {
+      errorEl.textContent = error.message;
+    }
+  });
+
   const deleteForm = body.querySelector("#delete-account-form");
   body.querySelector("#delete-account").addEventListener("click", () => {
     deleteForm.hidden = false;

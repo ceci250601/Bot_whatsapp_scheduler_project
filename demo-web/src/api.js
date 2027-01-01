@@ -64,6 +64,7 @@ export const api = {
   me: () => request("/api/auth/me"),
   updateProfile: (payload) => request("/api/auth/me", { method: "PATCH", body: JSON.stringify(payload) }),
   deleteAccount: (password) => request("/api/auth/me", { method: "DELETE", body: JSON.stringify({ password }) }),
+  changePassword: (payload) => request("/api/auth/change-password", { method: "POST", body: JSON.stringify(payload) }),
   logout: () => request("/api/auth/logout", { method: "POST" }),
   firstLoginDone: () => request("/api/auth/first-login-done", { method: "POST" }),
   settings: () => request("/api/settings"),

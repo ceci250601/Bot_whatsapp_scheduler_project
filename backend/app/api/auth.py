@@ -40,6 +40,12 @@ class DeleteAccountRequest(BaseModel):
     password: str
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+    confirm_password: str
+
+
 def clean_name(value: str, label: str) -> str:
     cleaned = " ".join((value or "").split())
     if len(cleaned) < 2 or len(cleaned) > NAME_MAX:
@@ -174,6 +180,32 @@ def delete_me(
     db.delete(user)
     db.commit()
     return Response(status_code=204)
+
+
+@router.post("/change-password")
+def change_password(
+    data: ChangePasswordRequest,
+    authorization: str | None = Header(default=None),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(data.current_password or "", user.password_hash):
+        raise HTTPException(status_code=403, detail="Password attuale non corretta.")
+    if data.new_password != data.confirm_password:
+        raise HTTPException(status_code=400, detail="Le nuove password non coincidono.")
+    new_password = clean_password(data.new_password)
+    if data.current_password == new_password:
+        raise HTTPException(status_code=400, detail="La nuova password deve essere diversa da quella attuale.")
+    user.password_hash = hash_password(new_password)
+    # Revoca tutte le altre sessioni, lascia quella corrente attiva
+    current_token = _bearer_token(authorization)
+    db.query(UserSession).filter(
+        UserSession.user_id == user.id,
+        UserSession.token_hash != hash_session_token(current_token),
+    ).delete(synchronize_session=False)
+    db.add(user)
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/logout")
