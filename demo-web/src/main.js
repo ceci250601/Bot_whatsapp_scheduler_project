@@ -22,6 +22,7 @@ const MONTHS = [
 ];
 const TABS = [
   { id: "chat", label: "Chat" },
+  { id: "contacts", label: "Rubrica" },
   { id: "agenda", label: "Agenda studio" },
   { id: "slots", label: "Slot liberi" },
   { id: "services", label: "Servizi" },
@@ -215,7 +216,15 @@ function romeDay(iso) {
 }
 
 function clientLabel(item) {
-  return item.client_name || item.profile_name || item.display_code || item.phone || "Cliente";
+  // Prima prova con i dati dell'appuntamento/conversazione
+  if (item.client_name) return item.client_name;
+  if (item.profile_name) return item.profile_name;
+  // Poi cerca nella rubrica fittizia per numero di telefono
+  if (item.phone) {
+    const contact = state.contacts.find((c) => c.phone === item.phone || c.phone === normalizeItalianMobile(item.phone));
+    if (contact?.name) return contact.name;
+  }
+  return item.display_code || item.phone || "Cliente";
 }
 
 function normalizeDemoPhone(raw) {
@@ -274,6 +283,18 @@ async function openChatForPhone(rawPhone) {
     showError();
     return;
   }
+  // Cerca prima nella rubrica locale
+  const localContact = state.contacts.find((c) => c.phone === phone);
+  if (localContact?.name) {
+    state.phone = phone;
+    state.profileName = localContact.name;
+    const input = document.querySelector("#phone-input");
+    if (input) input.value = phone;
+    renderContactSelect();
+    await loadAll();
+    return;
+  }
+  // Altrimenti usa l'API demo
   const contact = await api.demoContact(phone);
   state.phone = contact.phone;
   state.profileName = contact.name || "";
@@ -526,7 +547,7 @@ function renderChat() {
   const chat = document.querySelector("#chat");
   if (!chat) return;
   if (!state.messages.length) {
-    chat.innerHTML = `<p class="empty">Scrivi «ciao» per aprire il menu del bot.</p>`;
+    chat.innerHTML = `<p class="empty">Nessun messaggio. Scrivi per iniziare la conversazione.</p>`;
     return;
   }
   chat.innerHTML = "";
@@ -1022,6 +1043,90 @@ async function submitAppointmentForm() {
   }
 }
 
+function renderContacts(body) {
+  body.innerHTML = `
+    <p class="hint">Rubrica fittizia per la demo. I contatti sono solo di esempio, non sono dati reali delle clienti.</p>
+    <form class="service-form" id="contact-form">
+      <input name="first_name" placeholder="Nome" required minlength="2" maxlength="80" />
+      <input name="last_name" placeholder="Cognome" required minlength="2" maxlength="80" />
+      <input name="phone" placeholder="+39 333 1234567" required inputmode="tel" autocomplete="tel" />
+      <button class="primary" type="submit">Aggiungi contatto</button>
+    </form>
+    <p class="error" id="contact-error"></p>
+    <div class="cards" id="contact-list"></div>
+  `;
+
+  const list = body.querySelector("#contact-list");
+  const contacts = state.contacts.filter((item) => item.phone);
+  if (!contacts.length) {
+    list.innerHTML = `<p class="empty">Nessun contatto in rubrica. Aggiungine uno con il modulo sopra.</p>`;
+  }
+  for (const contact of contacts) {
+    const fullName = contact.name || "Senza nome";
+    const card = el(`
+      <article class="item">
+        <div>
+          <h3>${escapeHtml(fullName)}</h3>
+          <p>${escapeHtml(contact.phone)}</p>
+        </div>
+        <div class="item-actions">
+          <button class="ghost" type="button" data-action="chat">Apri chat</button>
+          <button class="danger" type="button" data-action="delete">Elimina</button>
+        </div>
+      </article>
+    `);
+    card.querySelector("[data-action=chat]").addEventListener("click", async () => {
+      await openChatForPhone(contact.phone);
+      state.tab = "chat";
+      syncTabs();
+      await loadAll();
+    });
+    card.querySelector("[data-action=delete]").addEventListener("click", () => {
+      const confirmed = window.confirm(`Eliminare «${fullName}» dalla rubrica fittizia?`);
+      if (!confirmed) return;
+      state.contacts = state.contacts.filter((item) => item.phone !== contact.phone);
+      if (state.phone === contact.phone) {
+        state.phone = "";
+        state.profileName = "";
+      }
+      renderContactSelect();
+      renderDashboard();
+    });
+    list.append(card);
+  }
+
+  body.querySelector("#contact-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const firstName = String(data.get("first_name") || "").trim();
+    const lastName = String(data.get("last_name") || "").trim();
+    const phoneRaw = String(data.get("phone") || "").trim();
+    const errorEl = body.querySelector("#contact-error");
+    errorEl.textContent = "";
+
+    if (firstName.length < 2 || lastName.length < 2) {
+      errorEl.textContent = "Inserisci nome e cognome validi.";
+      return;
+    }
+    const phone = normalizeItalianMobile(phoneRaw);
+    if (!phone) {
+      errorEl.textContent = "Numero non valido. Inserisci un cellulare italiano, con o senza +39.";
+      return;
+    }
+    if (state.contacts.some((item) => item.phone === phone)) {
+      errorEl.textContent = "Esiste già un contatto con questo numero.";
+      return;
+    }
+
+    const contact = { phone, name: `${firstName} ${lastName}`.trim() };
+    upsertContact(contact);
+    form.reset();
+    renderContactSelect();
+    renderDashboard();
+  });
+}
+
 function renderDashboard() {
   const body = document.querySelector("#dash-body");
   if (!body) return;
@@ -1031,6 +1136,10 @@ function renderDashboard() {
   }
   if (state.tab === "settings") {
     renderSettings(body);
+    return;
+  }
+  if (state.tab === "contacts") {
+    renderContacts(body);
     return;
   }
   if (state.tab === "agenda") {
@@ -1411,7 +1520,6 @@ function mount() {
               <select id="client-select" style="margin-right:8px"></select>
               <input id="phone-input" value="${state.phone}" placeholder="Numero cliente" />
               <button class="ghost" id="open-chat" type="button">Apri chat</button>
-              <button class="ghost" id="start-menu" type="button">Menu</button>
               <button class="ghost" id="clear-chat" type="button" style="color:#e74c3c">🗑️ Svuota chat</button>
               <button class="ghost" id="handover-toggle" type="button"></button>
             </div>
@@ -1509,7 +1617,6 @@ function mount() {
   root.querySelector("#open-chat").addEventListener("click", async () => {
     await openChatForPhone(root.querySelector("#phone-input").value);
   });
-  root.querySelector("#start-menu").addEventListener("click", () => sendText("menu"));
   root.querySelector("#composer").addEventListener("submit", async (event) => {
     event.preventDefault();
     const input = root.querySelector("#text-input");
