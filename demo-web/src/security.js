@@ -11,7 +11,7 @@ function whatsappModeText(mode) {
     return "Collegamento di prova con Twilio. Serve solo per i test dal telefono.";
   }
   if (mode === "cloud_api") {
-    return "WhatsApp Business ufficiale dello studio.";
+    return "WhatsApp Business ufficiale dello studio, con firma dei messaggi verificata.";
   }
   return "Modalità di prova: la chat resta in questa pagina e non usa un account WhatsApp vero.";
 }
@@ -22,20 +22,35 @@ export function securityCards(settings = {}) {
   const hours = Number(settings.reminder_hours_before);
   const hoursLabel = Number.isFinite(hours) && hours > 0 ? hours : 20;
   const insecure = Boolean(settings.insecure_defaults);
+  const googleOn = Boolean(settings.google_calendar_enabled);
 
   return [
     {
       title: "I dati delle clienti",
       status: privacyOn ? "Protetti" : "Visibili",
       text: privacyOn
-        ? "Sul server non restano nome e numero in chiaro. In agenda compare un codice, per esempio Cliente #A3F9."
-        : "Sul server restano nome e numero delle clienti, e la dashboard li mostra.",
+        ? "Sul server non restano nome e numero in chiaro. I numeri sono salvati come hash HMAC-SHA256 e in agenda compare un codice anonimo, per esempio Cliente #A3F9. I nomi e i numeri veri stanno solo in memoria temporanea."
+        : "Sul server restano nome e numero delle clienti in chiaro, e la dashboard li mostra.",
+    },
+    {
+      title: "Messaggi e chat",
+      status: privacyOn ? "Oscurati" : "In chiaro",
+      text: privacyOn
+        ? "I messaggi salvati nel database non contengono nome o numero: al posto dei dati personali compaiono diciture come [nome cliente] o [numero]. La cronologia si può cancellare dalla scheda Chat."
+        : "I messaggi sono salvati in chiaro nel database.",
+    },
+    {
+      title: "Google Calendar",
+      status: googleOn ? "Attivo" : "Spento",
+      text: googleOn
+        ? "Il calendario Google è attivo: agenda e conversazioni leggono al volo il nome della cliente dall'evento, senza salvarlo sul server."
+        : "Il calendario Google è spento. Per la prova si usano dati sintetici.",
     },
     {
       title: "Promemoria",
       status: remindersOn ? "Attivi" : "Spenti",
       text: remindersOn
-        ? `I promemoria automatici sono accesi. Partono circa ${hoursLabel} ore prima dell'appuntamento, una sola volta.`
+        ? `I promemoria automatici sono accesi. Partono circa ${hoursLabel} ore prima dell'appuntamento, una sola volta. Se non c'è un numero recapitabile, il sistema salta l'invio senza segnare il promemoria come inviato.`
         : "I promemoria automatici sono spenti. Nessun messaggio parte da solo.",
     },
     {
@@ -47,13 +62,13 @@ export function securityCards(settings = {}) {
       title: "Password e chiavi",
       status: insecure ? "Da cambiare" : "Tutto a posto",
       text: insecure
-        ? "Configurazione di prova: chiedi a chi gestisce il server di cambiare le password prima dell'uso reale."
-        : "Tutto a posto.",
+        ? "Configurazione di prova: le password e le chiavi predefinite vanno cambiate prima dell'uso reale. Chiedi a chi gestisce il server di aggiornare il file .env."
+        : "Tutto a posto. Le password e le chiavi sono configurate in modo sicuro.",
     },
     {
       title: "Backup",
       status: "Copia di sicurezza",
-      text: "Una copia dei dati può essere fatta da chi gestisce il server. Non serve farlo da questa pagina.",
+      text: "Una copia dei dati può essere fatta da chi gestisce il server con un comando automatico. I backup più vecchi di 7 giorni vengono eliminati da soli. Non serve fare nulla da questa pagina.",
     },
   ];
 }
@@ -74,7 +89,7 @@ export function securityPanelHtml(settings = {}) {
     .join("");
   return `
     <div class="security-panel">
-      <p class="hint">Qui vedi, in parole semplici, come è messo lo studio. Non serve cambiare nulla da questa pagina.</p>
+      <p class="hint">Qui vedi, in parole semplici, come è messa la sicurezza dello studio. Non serve cambiare nulla da questa pagina: le impostazioni tecniche stanno nel file di configurazione del server.</p>
       ${cards}
     </div>
   `;
