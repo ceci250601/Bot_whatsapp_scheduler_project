@@ -161,9 +161,9 @@ function reminderBadgeHtml(item) {
   if (status === "undelivered" || status === "failed" || latest?.outcome === "fallito" && latest?.delivery_status) {
     return `<span class="badge reminder failed">Promemoria non consegnato</span>`;
   }
-  if (status === "read") return `<span class="badge reminder">Promemoria letto</span>`;
-  if (status === "delivered") return `<span class="badge reminder">Promemoria consegnato</span>`;
-  if (item.reminder_sent_at) return `<span class="badge reminder">Promemoria inviato</span>`;
+  if (status === "read") return `<span class="badge reminder"><span class="ticks read">✓✓</span> Promemoria letto</span>`;
+  if (status === "delivered") return `<span class="badge reminder"><span class="ticks delivered">✓✓</span> Promemoria consegnato</span>`;
+  if (item.reminder_sent_at || status === "sent") return `<span class="badge reminder"><span class="ticks sent">✓</span> Promemoria inviato</span>`;
   return "";
 }
 
@@ -1556,7 +1556,7 @@ function mount() {
         ${TABS.map((tab) => `<button data-tab="${tab.id}" class="${tab.id === state.tab ? "active" : ""}" type="button">${tab.label}</button>`).join("")}
       </nav>
       <main class="layout">
-        <section class="panel phone" id="chat-panel">
+        <section class="panel phone" id="chat-panel" hidden>
           <div class="phone-screen">
             <div class="wa-header">
               <strong>Assistente studio</strong>
@@ -1756,6 +1756,8 @@ async function boot() {
   }
   state.user = await askMissingName(state.user);
   mount();
+  showPanels();
+  syncTabs();
   showUserName(state.user);
   document.querySelector("#user-info")?.addEventListener("click", () => {
     activateTab("settings");

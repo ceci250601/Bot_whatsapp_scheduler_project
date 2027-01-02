@@ -360,6 +360,10 @@ button { cursor: pointer; }
 .badge.off { background: #eee; color: #666; }
 .badge.reminder { margin-top: 8px; background: #e7f3ea; color: #1f4a37; }
 .badge.reminder.failed { background: #f3d9d6; color: var(--danger); }
+.ticks { font-weight: 700; margin-right: 4px; }
+.ticks.sent { color: #8a8a8a; }
+.ticks.delivered { color: #8a8a8a; }
+.ticks.read { color: #53bdeb; }
 .reminder-log .delivery-failed { color: var(--danger); font-weight: 600; }
 .notice {
   margin: 0 0 14px;
