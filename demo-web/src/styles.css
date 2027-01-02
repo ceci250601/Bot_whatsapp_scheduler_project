@@ -152,11 +152,56 @@ button { cursor: pointer; }
 .chat {
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  padding: 20px 18px 12px;
+  overflow: hidden;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+}
+
+.chat-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: var(--line);
+}
+
+.chat-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--wa-bg);
+}
+
+.chat-column-in { background: #e8f4fd; }
+.chat-column-out { background: #f0f9e8; }
+
+.chat-column-header {
+  padding: 8px 12px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: rgba(0,0,0,0.05);
+  border-bottom: 1px solid rgba(0,0,0,0.08);
+}
+.chat-column-in .chat-column-header { color: #1565c0; }
+.chat-column-out .chat-column-header { color: var(--leaf-dark); }
+
+.chat-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-column .bubble {
+  max-width: 100%;
+  align-self: stretch;
 }
 
 .bubble {
@@ -551,6 +596,7 @@ button { cursor: pointer; }
   .calendar-event, .calendar-more { display: none; }
   .tabs button { flex: 1 1 46%; }
   .agenda-layout { grid-template-columns: 1fr; }
+  .chat-split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
 }
 
 .security-panel {

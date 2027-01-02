@@ -583,18 +583,26 @@ function renderChat() {
     chat.innerHTML = `<p class="empty">Nessun messaggio. Scrivi per iniziare la conversazione.</p>`;
     return;
   }
-  chat.innerHTML = "";
-  let lastSender = null;
+  chat.innerHTML = `
+    <div class="chat-split">
+      <div class="chat-column chat-column-in">
+        <div class="chat-column-header">Cliente</div>
+        <div class="chat-messages" id="chat-in"></div>
+      </div>
+      <div class="chat-column chat-column-out">
+        <div class="chat-column-header">Operatrice / Bot</div>
+        <div class="chat-messages" id="chat-out"></div>
+      </div>
+    </div>
+  `;
+  const chatIn = chat.querySelector("#chat-in");
+  const chatOut = chat.querySelector("#chat-out");
   for (const message of state.messages) {
     const outbound = message.direction === "outbound";
     const isOperator = message.sender === "operator";
     const senderLabel = isOperator ? "Operatrice" : "Bot";
-    const showLabel = lastSender !== senderLabel;
     const bubble = el(`<div class="bubble ${outbound ? "out" : "in"} ${isOperator ? "operator" : ""}"></div>`);
-    if (showLabel) {
-      bubble.append(el(`<div class="sender-label">${senderLabel}</div>`));
-    }
-    lastSender = senderLabel;
+    bubble.append(el(`<div class="sender-label">${senderLabel}</div>`));
     appendLinkedText(bubble, message.body || "");
     const payload = message.payload || {};
     if (outbound && payload.kind === "buttons") {
@@ -618,9 +626,14 @@ function renderChat() {
       bubble.append(box);
     }
     bubble.append(el(`<span class="meta">${formatTime(message.created_at)}${message.sender === "operator" ? " · operatrice" : ""}</span>`));
-    chat.append(bubble);
+    if (outbound) {
+      chatOut.append(bubble);
+    } else {
+      chatIn.append(bubble);
+    }
   }
-  chat.scrollTop = chat.scrollHeight;
+  chatIn.scrollTop = chatIn.scrollHeight;
+  chatOut.scrollTop = chatOut.scrollHeight;
 }
 
 function renderAgenda(body) {
