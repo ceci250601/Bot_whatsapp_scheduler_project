@@ -199,16 +199,11 @@ def schedule_reminder_for_appointment(
     trigger = reminder_trigger_at(appointment.start_at)
     with _lock:
         _retry_counts.pop(appointment.id, None)
-    if trigger <= current:
-        owns_session = db is None
-        session = db or _session()
-        try:
-            return _send_now(session, appointment, now=current, retry=False)
-        finally:
-            if owns_session:
-                session.close()
-
-    _store_job(appointment.id, trigger)
+    # Non inviare mai il promemoria subito alla creazione dell'appuntamento.
+    # Anche se il trigger è già passato, programma il job: il thread scheduler
+    # lo eseguirà al prossimo tick (max ~1 secondo). Se l'appuntamento è già
+    # passato o troppo vicino, reminder_is_eligible restituirà False al tick.
+    _store_job(appointment.id, min(trigger, current))
     return "scheduled"
 
 

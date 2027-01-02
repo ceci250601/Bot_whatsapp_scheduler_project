@@ -14,7 +14,7 @@ from app.models import ReminderLog, utcnow
 
 logger = logging.getLogger(__name__)
 
-PENDING_STATUSES = {"", "accepted", "queued", "sending", "sent"}
+PENDING_STATUSES = {"", "accepted", "queued", "sending", "sent", "delivered"}
 STATUS_RANK = {
     "": 0,
     "accepted": 1,
