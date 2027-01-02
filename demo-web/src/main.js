@@ -47,6 +47,9 @@ function monthKey(day) {
 const today = romeToday();
 let tourController = null;
 
+const VALID_TABS = new Set(TABS.map((tab) => tab.id));
+const savedTab = localStorage.getItem("webapp_active_tab");
+
 const state = {
   settings: null,
   phone: "",
@@ -59,7 +62,7 @@ const state = {
   services: [],
   hours: [],
   slots: [],
-  tab: "chat",
+  tab: VALID_TABS.has(savedTab) ? savedTab : "chat",
   day: today,
   calendarMonth: monthKey(today),
   selectedDay: today,
@@ -581,9 +584,17 @@ function renderChat() {
     return;
   }
   chat.innerHTML = "";
+  let lastSender = null;
   for (const message of state.messages) {
     const outbound = message.direction === "outbound";
-    const bubble = el(`<div class="bubble ${outbound ? "out" : "in"} ${message.sender === "operator" ? "operator" : ""}"></div>`);
+    const isOperator = message.sender === "operator";
+    const senderLabel = isOperator ? "Operatrice" : "Bot";
+    const showLabel = lastSender !== senderLabel;
+    const bubble = el(`<div class="bubble ${outbound ? "out" : "in"} ${isOperator ? "operator" : ""}"></div>`);
+    if (showLabel) {
+      bubble.append(el(`<div class="sender-label">${senderLabel}</div>`));
+    }
+    lastSender = senderLabel;
     appendLinkedText(bubble, message.body || "");
     const payload = message.payload || {};
     if (outbound && payload.kind === "buttons") {
@@ -1345,6 +1356,13 @@ function renderDashboard() {
         state.error = "";
         await api.saveHours(payload);
         await loadAll();
+        body.querySelector("#hours-notice")?.remove();
+        const notice = document.createElement("p");
+        notice.className = "notice";
+        notice.id = "hours-notice";
+        notice.textContent = "Salvataggio completato";
+        body.insertBefore(notice, body.firstChild);
+        setTimeout(() => notice.remove(), 4000);
       } catch (error) {
         state.error = error.message;
         showError();
@@ -1679,6 +1697,7 @@ function mount() {
 
 async function activateTab(tab) {
   state.tab = tab;
+  if (VALID_TABS.has(tab)) localStorage.setItem("webapp_active_tab", tab);
   state.error = "";
   if (state.tab !== "agenda") state.appointmentForm = null;
   syncTabs();

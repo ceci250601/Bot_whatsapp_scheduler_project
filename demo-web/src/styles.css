@@ -176,6 +176,16 @@ button { cursor: pointer; }
 .bubble.in { align-self: flex-start; background: white; border-top-left-radius: 4px; }
 .bubble.out { align-self: flex-end; background: var(--wa-out); border-top-right-radius: 4px; }
 .bubble.operator { background: #fff4d6; }
+.sender-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--leaf-dark);
+  margin-bottom: 4px;
+  letter-spacing: 0.02em;
+}
+.bubble.in .sender-label { color: #1565c0; }
+.bubble.out .sender-label { color: var(--leaf-dark); }
+.bubble.operator .sender-label { color: #e67e22; }
 .meta { display: block; text-align: right; font-size: 0.7rem; color: #6b7c74; margin-top: 4px; }
 
 .quick-replies, .list-box {
