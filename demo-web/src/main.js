@@ -149,7 +149,7 @@ function reminderDeliveryLabel(entry) {
     return detail ? `non consegnato · ${detail}` : "non consegnato";
   }
   if (status === "sent") return "inviato";
-  if (status === "queued" || status === "accepted" || status === "sending") return "accettato";
+  if (status === "queued" || status === "accepted" || status === "sending") return "invio";
   const detail = entry.outcome === "fallito" && entry.error_detail ? ` · ${entry.error_detail}` : "";
   return `${entry.outcome || ""}${detail}`;
 }
@@ -1799,6 +1799,17 @@ async function boot() {
   }
   if (state.phone) await loadAll();
   else renderChat();
+  // Auto-refresh ogni 15 secondi per aggiornare gli status dei promemoria Twilio
+  setInterval(async () => {
+    if (state.tab === "agenda" || state.tab === "slots") {
+      try {
+        await refreshDashboard();
+        if (state.tab !== "chat") renderDashboard();
+      } catch {
+        // Ignora errori di auto-refresh per non disturbare l'utente
+      }
+    }
+  }, 15000);
   if (state.user?.first_login || !tourDismissed()) {
     await tourController?.startTour();
     if (state.user?.first_login) {

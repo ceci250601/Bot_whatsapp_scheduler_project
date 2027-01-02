@@ -27,7 +27,7 @@ STATUS_RANK = {
     "undelivered": 6,
     "failed": 6,
 }
-POLL_INTERVAL_SECONDS = 60
+POLL_INTERVAL_SECONDS = 15
 _last_poll_at: dict[str, float] = {}
 
 
