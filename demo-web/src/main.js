@@ -135,14 +135,44 @@ function reminderChannelLabel(channel) {
   }[channel] || channel;
 }
 
+function reminderDeliveryLabel(entry) {
+  const status = String(entry.delivery_status || "").toLowerCase();
+  if (status === "delivered") return "consegnato";
+  if (status === "read") return "letto";
+  if (status === "undelivered" || status === "failed") {
+    const code = entry.error_code ? `${entry.error_code} ` : "";
+    const hint = entry.error_detail || "";
+    const detail = `${code}${hint}`.trim();
+    return detail ? `non consegnato · ${detail}` : "non consegnato";
+  }
+  if (status === "sent") return "inviato";
+  if (status === "queued" || status === "accepted" || status === "sending") return "accettato";
+  const detail = entry.outcome === "fallito" && entry.error_detail ? ` · ${entry.error_detail}` : "";
+  return `${entry.outcome || ""}${detail}`;
+}
+
+function reminderBadgeHtml(item) {
+  const logs = item.reminder_logs || [];
+  const latest = [...logs].reverse().find((entry) => String(entry.channel || "").startsWith("twilio") || entry.delivery_status);
+  const status = String(latest?.delivery_status || "").toLowerCase();
+  if (status === "undelivered" || status === "failed" || latest?.outcome === "fallito" && latest?.delivery_status) {
+    return `<span class="badge reminder failed">Promemoria non consegnato</span>`;
+  }
+  if (status === "read") return `<span class="badge reminder">Promemoria letto</span>`;
+  if (status === "delivered") return `<span class="badge reminder">Promemoria consegnato</span>`;
+  if (item.reminder_sent_at) return `<span class="badge reminder">Promemoria inviato</span>`;
+  return "";
+}
+
 function reminderLogHtml(logs) {
   if (!logs?.length) {
     return `<p class="reminder-log empty-log">Nessun invio promemoria registrato.</p>`;
   }
   const items = logs
     .map((entry) => {
-      const detail = entry.outcome === "fallito" && entry.error_detail ? ` · ${entry.error_detail}` : "";
-      return `<li>${escapeHtml(formatLogWhen(entry.attempted_at))} · ${escapeHtml(reminderTriggerLabel(entry.trigger))} · ${escapeHtml(reminderChannelLabel(entry.channel))} · ${escapeHtml(entry.outcome)}${escapeHtml(detail)}</li>`;
+      const label = reminderDeliveryLabel(entry);
+      const failed = ["undelivered", "failed"].includes(String(entry.delivery_status || "").toLowerCase()) || entry.outcome === "fallito";
+      return `<li class="${failed ? "delivery-failed" : ""}">${escapeHtml(formatLogWhen(entry.attempted_at))} · ${escapeHtml(reminderTriggerLabel(entry.trigger))} · ${escapeHtml(reminderChannelLabel(entry.channel))} · ${escapeHtml(label)}</li>`;
     })
     .join("");
   return `<ul class="reminder-log">${items}</ul>`;
@@ -685,9 +715,7 @@ function renderAgenda(body) {
     list.innerHTML = `<p class="empty">Nessun appuntamento in questa data.</p>`;
   }
   for (const item of rows) {
-    const reminderBadge = item.reminder_sent_at
-      ? `<span class="badge reminder">Promemoria inviato</span>`
-      : "";
+    const reminderBadge = reminderBadgeHtml(item);
     const card = el(`
       <article class="item agenda-item">
         <div>

@@ -79,6 +79,8 @@ class ReminderLogOut(BaseModel):
     outcome: str
     error_detail: str = ""
     provider_message_id: str = ""
+    delivery_status: str = ""
+    error_code: str = ""
 
     model_config = {"from_attributes": True}
 

@@ -290,6 +290,7 @@ def record_reminder_log(
     outcome: str,
     error_detail: str = "",
     provider_message_id: str = "",
+    delivery_status: str = "",
     attempted_at: datetime | None = None,
 ) -> ReminderLog:
     entry = ReminderLog(
@@ -300,6 +301,7 @@ def record_reminder_log(
         outcome=outcome,
         error_detail=redact_text(error_detail or ""),
         provider_message_id=(provider_message_id or "")[:128],
+        delivery_status=(delivery_status or "")[:24],
     )
     db.add(entry)
     db.commit()
@@ -427,6 +429,7 @@ def send_one_reminder(
             trigger=trigger,
             outcome="inviato",
             provider_message_id=_provider_message_id(result),
+            delivery_status=str((result or {}).get("status") or ("queued" if _provider_message_id(result) else "")),
             attempted_at=attempted_at,
         )
         return "sent"

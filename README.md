@@ -417,7 +417,7 @@ Esempio di messaggio:
 - `REMINDER_CHECK_INTERVAL_SECONDS` non è più usato. Se è ancora presente in `.env`, viene ignorato.
 - **Invia promemoria** in alto e `POST /api/reminders/run` restano un invio manuale immediato dei soli promemoria già in scadenza.
 - Sulla scheda di ogni appuntamento, **Invia promemoria** forza l'invio di quel solo messaggio, anche se è già partito o se manca ancora tempo. Se il timer automatico non è ancora scattato, resta programmato: l'invio manuale è un messaggio in più, non sostituisce quello automatico. Se l'automatico era già in scadenza o in retry e l'invio manuale riesce, il timer viene chiuso perché il promemoria è già partito.
-- Ogni tentativo finisce nello storico `reminder_logs`: orario, origine (`automatico`, `manuale_singolo`, `manuale_globale`, `retry`), canale, esito e, se c'è, dettaglio errore e id del provider. Nello storico non restano telefono né nome in chiaro.
+- Ogni tentativo finisce nello storico `reminder_logs`: orario, origine (`automatico`, `manuale_singolo`, `manuale_globale`, `retry`), canale, esito e, se c'è, dettaglio errore e id del provider. Nello storico non restano telefono né nome in chiaro. Con Twilio, `inviato` vuol dire solo che Twilio ha accettato il messaggio. L'esito vero arriva dopo: `consegnato`, `letto` oppure `non consegnato`. Se c'è un URL pubblico (`TWILIO_WEBHOOK_URL` o `PUBLIC_BASE_URL`), Twilio richiama `POST /webhook/twilio/status`. Senza URL pubblico, aprendo il giorno in agenda il backend chiede a Twilio lo stato dei messaggi delle ultime 48 ore ancora in sospeso, al massimo una volta al minuto per messaggio. L'errore `63016` indica che si è fuori dalla finestra di 24 ore: la cliente deve aver scritto nelle ultime 24 ore, limite dell'account di prova. Il `63015` indica che l'iscrizione alla sandbox è scaduta o il numero non è collegato.
 - In agenda, gli appuntamenti già avvisati mostrano il badge **Promemoria inviato**.
 
 ### Privacy e recapito del numero
@@ -625,6 +625,7 @@ Da questo momento i messaggi in arrivo sul numero collegato passano dal bot. La 
 | `GET` | `/webhook` | Verifica `hub.mode`, `hub.verify_token`, `hub.challenge` |
 | `POST` | `/webhook` | Messaggi in arrivo (testo, pulsanti, liste) |
 | `POST` | `/webhook/twilio` | Webhook Twilio Try out WhatsApp / Sandbox (`From`, `Body`, form urlencoded) |
+| `POST` | `/webhook/twilio/status` | Esito di consegna Twilio (`MessageSid`, `MessageStatus`, `ErrorCode`). Firma verificata se `TWILIO_AUTH_TOKEN` è impostato |
 | `GET` | `/health` | Stato del backend e modalità WhatsApp |
 | `POST` | `/api/auth/register` | Crea un account dello studio (`nome`, `cognome`, `email`, `password`, `phone`) |
 | `POST` | `/api/auth/login` | Accede e restituisce un token di sessione |
@@ -686,7 +687,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, creazione appuntamento da API/dashboard (anche a orario libero, con rifiuto delle sovrapposizioni e controllo `/api/availability`), modifica (`PATCH`) ed eliminazione definitiva (`DELETE`) dalla dashboard, invio manuale forzato del promemoria e storico invii (automatico, manuale singolo, manuale globale, retry, fallimenti e cancellazione dello storico), esito del promemoria nella risposta di creazione/modifica (`scheduled`, `sent`, `failed` con retry, `disabled`), eliminazione definitiva dei servizi, promemoria automatici con timer per appuntamento (programmazione, spostamento, annullamento, invio immediato, ricostruzione all'avvio e invio Twilio con `ContentSid`) e link calendario (Google e file `.ics`).
+I test coprono calcolo slot, prenotazione, doppia prenotazione, spostamento, cancellazione, handover, webhook Meta, webhook Twilio (TwiML di fallback e invio REST), privacy-first, Google Calendar (inclusi i nomi letti al volo in dashboard), agenda mensile, creazione appuntamento da API/dashboard (anche a orario libero, con rifiuto delle sovrapposizioni e controllo `/api/availability`), modifica (`PATCH`) ed eliminazione definitiva (`DELETE`) dalla dashboard, invio manuale forzato del promemoria e storico invii (automatico, manuale singolo, manuale globale, retry, fallimenti e cancellazione dello storico), esito del promemoria nella risposta di creazione/modifica (`scheduled`, `sent`, `failed` con retry, `disabled`), eliminazione definitiva dei servizi, promemoria automatici con timer per appuntamento (programmazione, spostamento, annullamento, invio immediato, ricostruzione all'avvio e invio Twilio con `ContentSid`), esito di consegna Twilio (callback firmato, avanzamento dello stato, messaggio `63016` e polling di riserva) e link calendario (Google e file `.ics`).
 
 Dal frontend:
 

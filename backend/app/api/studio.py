@@ -57,6 +57,7 @@ from app.schemas import (
 )
 from app.seed import seed_if_empty
 from app.timeutils import combine_local, ensure_aware, format_time, now_local, tz
+from app.twilio_delivery import refresh_pending_twilio_logs
 
 router = APIRouter(prefix="/api", dependencies=[Depends(get_current_user)])
 
@@ -372,6 +373,7 @@ def list_appointments(
     if end:
         query = query.filter(Appointment.start_at < end)
     rows = query.order_by(Appointment.start_at).all()
+    refresh_pending_twilio_logs(db)
     live_names = live_names_by_event_id(rows, range_start=start, range_end=end)
     logs = _logs_by_appointment(db, [item.id for item in rows])
     return [
@@ -443,6 +445,7 @@ def list_appointment_reminders(appointment_id: int, db: Session = Depends(get_db
     appointment = db.get(Appointment, appointment_id)
     if appointment is None:
         raise HTTPException(status_code=404, detail="Appuntamento non trovato.")
+    refresh_pending_twilio_logs(db)
     return _logs_by_appointment(db, [appointment_id]).get(appointment_id, [])
 
 

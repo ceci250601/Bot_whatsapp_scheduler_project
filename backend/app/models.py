@@ -100,6 +100,9 @@ class ReminderLog(Base):
     outcome: Mapped[str] = mapped_column(String(16), nullable=False)
     error_detail: Mapped[str] = mapped_column(Text, default="", nullable=False)
     provider_message_id: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    delivery_status: Mapped[str] = mapped_column(String(24), default="", nullable=False)
+    error_code: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    delivery_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     appointment: Mapped[Appointment] = relationship(back_populates="reminder_logs")
 

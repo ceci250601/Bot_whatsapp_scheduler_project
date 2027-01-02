@@ -9,6 +9,7 @@ from app.database import get_db
 from app.inbound import process_incoming
 from app.phones import normalize_phone
 from app.security import verify_twilio_signature
+from app.twilio_delivery import apply_delivery_update, status_callback_url
 from app.whatsapp.factory import get_transport
 from app.whatsapp.types import text_message
 
@@ -119,3 +120,45 @@ async def twilio_webhook(request: Request, db: Session = Depends(get_db)) -> Res
     if use_rest_delivery:
         return twiml_response([])
     return twiml_response([reply.as_plain_text() for reply in replies])
+
+
+def _status_public_url(request: Request) -> str:
+    configured = status_callback_url()
+    if configured:
+        return configured
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}{request.url.path}"
+
+
+@router.post("/webhook/twilio/status")
+async def twilio_status_webhook(request: Request, db: Session = Depends(get_db)) -> Response:
+    settings = get_settings()
+    form = await request.form()
+    params = {key: str(value) for key, value in form.items()}
+    signature = request.headers.get("X-Twilio-Signature")
+    if settings.twilio_auth_token:
+        valid = verify_twilio_signature(
+            settings.twilio_auth_token,
+            _status_public_url(request),
+            params,
+            signature,
+        )
+        if not valid and not status_callback_url():
+            valid = verify_twilio_signature(
+                settings.twilio_auth_token,
+                str(request.url),
+                params,
+                signature,
+            )
+        if not valid:
+            raise HTTPException(status_code=403, detail="Firma Twilio non valida")
+
+    apply_delivery_update(
+        db,
+        message_sid=params.get("MessageSid") or params.get("SmsSid") or "",
+        status=params.get("MessageStatus") or params.get("SmsStatus") or "",
+        error_code=params.get("ErrorCode") or "",
+        error_message=params.get("ErrorMessage") or "",
+    )
+    return Response(status_code=204)

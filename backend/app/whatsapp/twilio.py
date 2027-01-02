@@ -33,6 +33,14 @@ class TwilioTransport(WhatsAppTransport):
     def _credentials_ready(self) -> bool:
         return bool(self.settings.twilio_account_sid and self.settings.twilio_auth_token)
 
+    def _with_status_callback(self, data: dict) -> dict:
+        from app.twilio_delivery import status_callback_url
+
+        callback = status_callback_url()
+        if callback:
+            data = {**data, "StatusCallback": callback}
+        return data
+
     def _post_message(self, data: dict) -> dict:
         url = (
             f"https://api.twilio.com/2010-04-01/Accounts/"
@@ -54,11 +62,13 @@ class TwilioTransport(WhatsAppTransport):
             logger.info("Twilio REST non configurato: il messaggio resta solo in TwiML/database")
             return {"mode": "twilio_sandbox", "skipped": True, "to": phone}
 
-        data = {
-            "From": self._from_address(),
-            "To": twilio_whatsapp_address(phone),
-            "Body": message.as_plain_text(),
-        }
+        data = self._with_status_callback(
+            {
+                "From": self._from_address(),
+                "To": twilio_whatsapp_address(phone),
+                "Body": message.as_plain_text(),
+            }
+        )
         return self._post_message(data)
 
     def send_content(
@@ -83,5 +93,6 @@ class TwilioTransport(WhatsAppTransport):
         }
         if content_variables:
             data["ContentVariables"] = json.dumps(content_variables, ensure_ascii=False)
+        data = self._with_status_callback(data)
         logger.info("Invio template Twilio ContentSid=%s", sid)
         return self._post_message(data)

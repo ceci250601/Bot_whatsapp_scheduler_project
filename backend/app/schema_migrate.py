@@ -40,6 +40,7 @@ def ensure_schema(engine: Engine) -> None:
             else:
                 statements.append("ALTER TABLE appointments ADD COLUMN reminder_sent_at DATETIME")
     _ensure_reminder_logs_table(engine)
+    _ensure_reminder_log_delivery_columns(engine)
     _ensure_user_sessions_table(engine)
     conversation_cols = _columns(engine, "conversations")
     if conversation_cols:
@@ -131,6 +132,28 @@ def _ensure_reminder_logs_table(engine: Engine) -> None:
     with engine.begin() as connection:
         connection.execute(text(statement))
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_reminder_logs_appointment_id ON reminder_logs (appointment_id)"))
+
+
+def _ensure_reminder_log_delivery_columns(engine: Engine) -> None:
+    """Aggiunge l'esito di consegna Twilio sui database già creati."""
+    columns = _columns(engine, "reminder_logs")
+    if not columns:
+        return
+    statements: list[str] = []
+    if "delivery_status" not in columns:
+        statements.append("ALTER TABLE reminder_logs ADD COLUMN delivery_status VARCHAR(24) DEFAULT ''")
+    if "error_code" not in columns:
+        statements.append("ALTER TABLE reminder_logs ADD COLUMN error_code VARCHAR(16) DEFAULT ''")
+    if "delivery_checked_at" not in columns:
+        if engine.dialect.name == "postgresql":
+            statements.append("ALTER TABLE reminder_logs ADD COLUMN delivery_checked_at TIMESTAMPTZ")
+        else:
+            statements.append("ALTER TABLE reminder_logs ADD COLUMN delivery_checked_at DATETIME")
+    if not statements:
+        return
+    with engine.begin() as connection:
+        for statement in statements:
+            connection.execute(text(statement))
 
 
 def _relax_appointment_service_fk(engine: Engine) -> None:
