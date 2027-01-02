@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from datetime import timedelta
 from urllib.parse import urlparse
 
@@ -27,12 +26,14 @@ STATUS_RANK = {
     "undelivered": 6,
     "failed": 6,
 }
-POLL_INTERVAL_SECONDS = 15
-_last_poll_at: dict[str, float] = {}
+# Polling Twilio diretto ad ogni richiesta: nessun cache, massima reattività
+# Il webhook Twilio aggiorna il DB in tempo reale, ma il polling garantisce
+# che anche se il webhook fallisce, lo stato viene aggiornato entro ~1-2 secondi.
 
 
 def reset_delivery_poll_cache() -> None:
-    _last_poll_at.clear()
+    """Compatibilità con il codice esistente: non fa più nulla."""
+    return None
 
 
 def status_callback_url() -> str:
@@ -132,16 +133,11 @@ def refresh_pending_twilio_logs(db: Session) -> None:
         )
         .all()
     )
-    now = time.monotonic()
     for entry in rows:
         status = (entry.delivery_status or "").strip().lower()
         if status not in PENDING_STATUSES:
             continue
         sid = entry.provider_message_id
-        last = _last_poll_at.get(sid, 0.0)
-        if now - last < POLL_INTERVAL_SECONDS:
-            continue
-        _last_poll_at[sid] = now
         try:
             payload = fetch_twilio_message(sid)
         except Exception:  # noqa: BLE001

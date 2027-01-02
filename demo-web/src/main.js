@@ -1801,7 +1801,7 @@ async function boot() {
   }
   if (state.phone) await loadAll();
   else renderChat();
-  // Auto-refresh ogni 15 secondi per aggiornare gli status dei promemoria Twilio
+  // Auto-refresh ogni 5 secondi per aggiornare gli status dei promemoria Twilio
   setInterval(async () => {
     if (state.tab === "agenda" || state.tab === "slots") {
       try {
@@ -1811,7 +1811,7 @@ async function boot() {
         // Ignora errori di auto-refresh per non disturbare l'utente
       }
     }
-  }, 15000);
+  }, 5000);
   if (state.user?.first_login || !tourDismissed()) {
     await tourController?.startTour();
     if (state.user?.first_login) {
