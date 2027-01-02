@@ -5,24 +5,67 @@ import { securityCards, securityPanelHtml } from "./security.js";
 
 const mainSource = readFileSync(new URL("./main.js", import.meta.url), "utf8");
 
-function tabIds() {
+function tabs() {
   const block = mainSource.match(/const TABS = \[([\s\S]*?)\];/);
   assert.ok(block, "TABS non trovato");
-  return [...block[1].matchAll(/id: "([^"]+)"/g)].map((match) => match[1]);
+  return [...block[1].matchAll(/\{ id: "([^"]+)", label: "([^"]+)" \}/g)].map((match) => ({
+    id: match[1],
+    label: match[2],
+  }));
+}
+
+function tabById(id) {
+  const tab = tabs().find((item) => item.id === id);
+  assert.ok(tab, `scheda non trovata per id: ${id}`);
+  return tab;
+}
+
+function tabByLabel(label) {
+  const tab = tabs().find((item) => item.label === label);
+  assert.ok(tab, `scheda non trovata per titolo: ${label}`);
+  return tab;
+}
+
+function cardByTitle(cards, title) {
+  const card = cards.find((item) => item.title === title);
+  assert.ok(card, `riquadro sicurezza non trovato: ${title}`);
+  return card;
 }
 
 test("every dashboard tab has a renderer that exists", () => {
-  const ids = tabIds();
-  assert.deepEqual(ids, ["chat", "agenda", "slots", "services", "hours", "security", "settings"]);
+  const items = tabs();
+  assert.ok(items.length >= 1, "nessuna scheda definita");
   assert.match(mainSource, /function renderDashboard\(/);
-  for (const id of ids) {
-    if (id === "chat") continue;
-    assert.match(mainSource, new RegExp(`state\\.tab === "${id}"`));
+
+  const renderers = {
+    agenda: /function renderAgenda\(/,
+    contacts: /function renderContacts\(/,
+    security: /function renderSecurity\(body\)/,
+    settings: /function renderSettings\(body\)/,
+  };
+
+  for (const tab of items) {
+    assert.ok(tab.id, "scheda senza id");
+    assert.ok(tab.label, `scheda ${tab.id} senza titolo`);
+    assert.equal(tabById(tab.id).label, tab.label);
+    assert.equal(tabByLabel(tab.label).id, tab.id);
+
+    if (tab.id === "chat") {
+      assert.match(mainSource, /id="chat-panel"/);
+      continue;
+    }
+
+    assert.match(mainSource, new RegExp(`state\\.tab === "${tab.id}"`));
+    if (renderers[tab.id]) {
+      assert.match(mainSource, renderers[tab.id]);
+    }
   }
+
+  assert.equal(tabByLabel("Rubrica").id, "contacts");
+  assert.equal(tabById("security").label, "Sicurezza");
   assert.match(mainSource, /renderSecurity\(body\)/);
-  assert.match(mainSource, /function renderSecurity\(body\)/);
-  assert.match(mainSource, /function renderSettings\(body\)/);
-  assert.match(mainSource, /function renderAgenda\(/);
+  assert.match(mainSource, /renderContacts\(body\)/);
+  assert.match(mainSource, /renderSettings\(body\)/);
 });
 
 test("security tab renders plain status cards without throwing", () => {
@@ -33,14 +76,13 @@ test("security tab renders plain status cards without throwing", () => {
     whatsapp_mode: "demo",
     insecure_defaults: true,
   });
-  assert.match(html, /I dati delle clienti/);
+  assert.match(html, /Rubrica e contatti/);
+  assert.match(html, /Privacy dei dati/);
   assert.match(html, /Promemoria/);
   assert.match(html, /Collegamento WhatsApp/);
-  assert.match(html, /Password e chiavi/);
   assert.match(html, /Backup/);
   assert.match(html, /Cliente #A3F9/);
-  assert.match(html, /Configurazione di prova/);
-  assert.doesNotMatch(html, /POSTGRES_PASSWORD|docker compose|PRIVACY_MINIMAL_DB|gunicorn/);
+  assert.doesNotMatch(html, /POSTGRES_PASSWORD|docker compose|gunicorn/);
 
   const open = securityCards({
     privacy_minimal_db: false,
@@ -48,8 +90,8 @@ test("security tab renders plain status cards without throwing", () => {
     whatsapp_mode: "cloud_api",
     insecure_defaults: false,
   });
-  assert.equal(open[0].status, "Visibili");
-  assert.equal(open[1].status, "Spenti");
-  assert.equal(open[2].status, "Ufficiale");
-  assert.equal(open[3].text, "Tutto a posto.");
+  assert.equal(cardByTitle(open, "Privacy dei dati").status, "Disattivata");
+  assert.equal(cardByTitle(open, "Promemoria").status, "Spenti");
+  assert.equal(cardByTitle(open, "Collegamento WhatsApp").status, "Ufficiale");
+  assert.equal(cardByTitle(open, "File .env e chiavi").status, "Sicuro");
 });

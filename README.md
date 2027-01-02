@@ -695,7 +695,7 @@ cd demo-web
 npm test
 ```
 
-I test verificano il selettore orario a 24 ore, che ogni scheda della dashboard, compresa Impostazioni, abbia una funzione di disegno presente, che ogni passo della Guida punti a un elemento davvero presente nella scheda indicata e che riaprendo la Guida si torni subito al primo passo.
+I test verificano il selettore orario a 24 ore, che ogni scheda della dashboard abbia una funzione di disegno presente cercandola per id e titolo, così l'aggiunta o il riordino delle schede non rompe i test, che ogni passo della Guida punti a un elemento davvero presente nella scheda indicata e che riaprendo la Guida si torni subito al primo passo.
 
 All'avvio il backend rimuove chat e appuntamenti rimasti dai vecchi numeri fittizi della demo (`393331110001` e gli altri due preset). Gli altri appuntamenti non vengono toccati.
 
